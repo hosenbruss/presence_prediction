@@ -1,2 +1,12 @@
 
 .idea/
+
+geolife_trajectories/__pycache__/
+
+geolife_trajectories/Data/
+
+packages/crawler/date/__pycache__/
+
+packages/crawler/weather/__pycache__/
+
+packages/utils/__pycache__/
