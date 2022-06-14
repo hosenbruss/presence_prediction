@@ -12,3 +12,7 @@ packages/crawler/weather/__pycache__/
 packages/utils/__pycache__/
 
 packages/crawler/.DS_Store
+
+.DS_Store
+
+geolife_trajectories/data.zip
