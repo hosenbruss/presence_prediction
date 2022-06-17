@@ -8,7 +8,7 @@ import pandas as pd
 import io
 from copy import copy
 
-QUERRY_INTERVAL = 3600e-5*24
+QUERRY_INTERVAL = 3600e-5
 
 
 def get_weather_frame(df):
