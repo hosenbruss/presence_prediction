@@ -18,3 +18,5 @@ packages/crawler/.DS_Store
 geolife_trajectories/data.zip
 
 packages/crawler/interest_point/__pycache__/
+
+packages/model/__pycache__/

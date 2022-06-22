@@ -98,6 +98,6 @@ def get_weather_frame(df):
 
         last_time = df_row['date']
         frames.append(copy(cur_weather_df))
-
+    print('done')
     weather_df = pd.concat(frames)
     return weather_df
