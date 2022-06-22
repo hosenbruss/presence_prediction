@@ -66,7 +66,6 @@ class Pew_LSTM_layer(nn.Module):
         c_output = torch.zeros(day_size, seq_size, self.hidden_size,device=x_input.device)
 
         for d in range(day_size):
-            print(d)
             h_t = torch.zeros(1, self.hidden_size,device=x_input.device).t()
             c_t = torch.zeros(1, self.hidden_size,device=x_input.device).t()
 

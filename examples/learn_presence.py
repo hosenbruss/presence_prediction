@@ -40,7 +40,7 @@ target_test[(y_test_reshaped == -1.0).all(axis=-1)]=-1.0
 lstm = torch.jit.script(Pew_LSTM(in_dim=x_train.shape[-1],hidden_dim=hidden_dim,weather_dim=x_train_add.shape[-1],window_size=window_size).to(device))
 
 optimizer = optim.Adam(lstm.parameters())
-loss_fun = nn.BCEWithLogitsLoss(pos_weight=torch.tensor([10]))
+loss_fun = nn.BCEWithLogitsLoss(pos_weight=torch.tensor([10],device=device))
 
 running_loss = 0.0
 batch_size=x_train.shape[0]
