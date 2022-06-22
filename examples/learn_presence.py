@@ -4,11 +4,17 @@ import torch.nn as nn
 import torch.optim as optim
 from packages.utils.paths import DATA_PATH,CHECKPOINT_PATH
 from packages.utils.utils import window_view
+
+if torch.cuda.is_available():
+    device='cuda'
+else:
+    device='cpu'
+
 #Load data
-data=torch.load(DATA_PATH + '/user_000.pt')
-x_input=data['x_input']
-x_input_additional=data['x_input_additional']
-y=data['target']
+data=torch.load(DATA_PATH + '/user_000.pt',map_location=device)
+x_input=data['x_input'][158:].nan_to_num()
+x_input_additional=data['x_input_additional'][158:].nan_to_num()
+y=data['target'][158:].nan_to_num()
 
 TRAIN_PERCENT=80
 _,n_days_train= torch.max(torch.cumsum((y != -1.0).sum(axis=1), 0) >= (y != -1.0).sum() * TRAIN_PERCENT / 100, dim=0)
@@ -31,10 +37,10 @@ target_test=torch.zeros_like(y_test_reshaped[..., 0])
 target_test[(y_test_reshaped == 1.0).any(axis=-1)]=1.0
 target_test[(y_test_reshaped == -1.0).all(axis=-1)]=-1.0
 
-lstm = Pew_LSTM(in_dim=x_train.shape[-1],hidden_dim=hidden_dim,weather_dim=x_train_add.shape[-1],window_size=window_size)
+lstm = torch.jit.script(Pew_LSTM(in_dim=x_train.shape[-1],hidden_dim=hidden_dim,weather_dim=x_train_add.shape[-1],window_size=window_size).to(device))
 
 optimizer = optim.Adam(lstm.parameters())
-loss_fun = nn.BCELoss(weight=torch.tensor([.1,.9]))
+loss_fun = nn.BCEWithLogitsLoss(pos_weight=torch.tensor([10]))
 
 running_loss = 0.0
 batch_size=x_train.shape[0]

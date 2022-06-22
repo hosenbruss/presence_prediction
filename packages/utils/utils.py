@@ -14,4 +14,4 @@ def window_view(x:torch.Tensor, window_size: int):
     shape = list(x.shape)
     shape[-1] = int(shape[-1]*window_size)
     shape[-2] = int(shape[-2]/window_size)
-    return x.view(*shape)
+    return x.view(shape)

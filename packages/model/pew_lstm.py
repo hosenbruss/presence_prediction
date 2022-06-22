@@ -60,37 +60,37 @@ class Pew_LSTM_layer(nn.Module):
             inputs: [batch_size, seq_size, input_size]
             weathers: [batch_size, seq_size, weather_size]
         """
+        day_size, seq_size, input_dim = x_input.size()
 
-        batch_size, seq_size, input_dim = x_input.size()
+        h_output = torch.zeros(day_size, seq_size, self.hidden_size,device=x_input.device)
+        c_output = torch.zeros(day_size, seq_size, self.hidden_size,device=x_input.device)
 
-        h_output = torch.zeros(batch_size, seq_size, self.hidden_size)
-        c_output = torch.zeros(batch_size, seq_size, self.hidden_size)
-
-        for b in range(batch_size):
-            h_t = torch.zeros(1, self.hidden_size).t()
-            c_t = torch.zeros(1, self.hidden_size).t()
+        for d in range(day_size):
+            print(d)
+            h_t = torch.zeros(1, self.hidden_size,device=x_input.device).t()
+            c_t = torch.zeros(1, self.hidden_size,device=x_input.device).t()
 
             for t in range(seq_size):
                 # day
-                if b < 1:
-                    h_d = torch.zeros(1, self.input_size).t()
+                if d < 1:
+                    h_d = torch.zeros(1, self.input_size,device=x_input.device).t()
                 else:
-                    h_d = x_input[b - 1, t, :].unsqueeze(0).t()
+                    h_d = x_input[d - 1, t, :].unsqueeze(0).t()
 
                 # week
-                if b < 7:
-                    h_w = torch.zeros(1, self.input_size).t()
+                if d < 7:
+                    h_w = torch.zeros(1, self.input_size,device=x_input.device).t()
                 else:
-                    h_w = x_input[b - 7, t, :].unsqueeze(0).t()
+                    h_w = x_input[d - 7, t, :].unsqueeze(0).t()
 
                 # month
-                if b < 14 * 2:
-                    h_m = torch.zeros(1, self.input_size).t()
+                if d < 14 * 2:
+                    h_m = torch.zeros(1, self.input_size,device=x_input.device).t()
                 else:
-                    h_m = x_input[b - 14 * 2, t, :].unsqueeze(0).t()
+                    h_m = x_input[d - 14 * 2, t, :].unsqueeze(0).t()
 
-                x = x_input[b, t, :].unsqueeze(0).t()  # [input_dim, 1]
-                weather_t = x_weather[b, t, :].unsqueeze(0).t()  # [weather_dim, 1]
+                x = x_input[d, t, :].unsqueeze(0).t()  # [input_dim, 1]
+                weather_t = x_weather[d, t, :].unsqueeze(0).t()  # [weather_dim, 1]
 
                 # replace h_t with ho
                 h_o = torch.sigmoid(self.w_d @ h_d + self.w_w @ h_w + self.w_t @ h_t +
@@ -113,8 +113,8 @@ class Pew_LSTM_layer(nn.Module):
                 c_next = f * c_t + i * g  # [hidden_dim, 1]
                 h_next = o * torch.tanh(c_next)  # [hidden_dim, 1]
 
-                h_output[b, t] = h_next.t().squeeze(0)
-                c_output[b, t] = c_next.t().squeeze(0)
+                h_output[d, t] = h_next.t().squeeze(0)
+                c_output[d, t] = c_next.t().squeeze(0)
 
                 h_t = h_next
                 c_t = c_next
@@ -131,8 +131,8 @@ class Pew_LSTM(nn.Module):
         super(Pew_LSTM, self).__init__()
         self.hidden_dim = hidden_dim
         self.window_size = window_size
-        self.lstm1 = Pew_LSTM_layer(in_dim, hidden_dim, weather_dim)
-        self.lstm2 = Pew_LSTM_layer(hidden_dim * window_size, hidden_dim, weather_dim * window_size)
+        self.lstm1 = Pew_LSTM_layer(in_dim * window_size, hidden_dim, weather_dim * window_size)
+        self.lstm2 = Pew_LSTM_layer(hidden_dim, hidden_dim, weather_dim * window_size)
         self.fc = nn.Linear(hidden_dim, 1)
         nn.init.xavier_uniform_(self.fc.weight)
 
@@ -140,9 +140,10 @@ class Pew_LSTM(nn.Module):
         # x_weather = input[:, :, :-1]  # [batch_size, seq_size, weather_size]
         # x_input = input[:, :, -9].unsqueeze(2)  # [batch_size, seq_size, input_dim]
 
-        h1, c1 = self.lstm1(x_input,
-                            x_weather)  # ([batch_size, seq_size, hidden_size], [batch_size, seq_size, hidden_size])
-        h2, c2 = self.lstm2(window_view(h1,self.window_size),window_view(x_weather,self.window_size))  # ([batch_size, seq_size, hidden_size], [batch_size, seq_size, hidden_size])
+        h1, c1 = self.lstm1(window_view(x_input,self.window_size),
+                            window_view(x_weather,self.window_size))  # ([batch_size, seq_size, hidden_size], [batch_size, seq_size, hidden_size])
+        h2, c2 = self.lstm2(h1,window_view(x_weather,self.window_size))  # ([batch_size, seq_size, hidden_size], [batch_size, seq_size, hidden_size])
         out = h2.contiguous().view(-1, self.hidden_dim)  # out size: (24 * batch_size, hidden_dim)
         out = self.fc(out)  # (24 * batch_size)
-        return torch.sigmoid(out).view_as(h2[...,0])
+        return (out).view_as(h2[...,0])
+            # torch.sigmoid(out).view_as(h2[...,0])
