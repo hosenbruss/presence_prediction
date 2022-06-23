@@ -40,13 +40,13 @@ target_test[(y_test_reshaped == -1.0).all(axis=-1)]=-1.0
 lstm = torch.jit.script(Pew_LSTM(in_dim=x_train.shape[-1],hidden_dim=hidden_dim,weather_dim=x_train_add.shape[-1],window_size=window_size).to(device))
 
 optimizer = optim.Adam(lstm.parameters())
-loss_fun = nn.BCEWithLogitsLoss(pos_weight=torch.tensor([10],device=device))
+loss_fun = nn.BCEWithLogitsLoss(pos_weight=torch.tensor([2/10],device=device))
 
 N_episodes=10000
 loss_data=torch.zeros(N_episodes)
 running_loss = 0.0
 batch_size=x_train.shape[0]
-for epoch in range(10000): # loop over the dataset multiple times
+for epoch in range(N_episodes): # loop over the dataset multiple times
     print('epoch {}'.format(epoch))
     # zero the parameter gradients
     optimizer.zero_grad()
@@ -57,7 +57,7 @@ for epoch in range(10000): # loop over the dataset multiple times
     loss=loss_fun(pred[target_train != -1.0], target_train[target_train != -1.0])
     loss.backward()
     optimizer.step()
-    
+
     loss_data[epoch]=loss.item()
     # print statistics
     running_loss += loss.item()
