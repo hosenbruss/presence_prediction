@@ -1,22 +1,19 @@
+# pycache
+__pycache__/
 
+# pycharm project
 .idea/
 
-geolife_trajectories/__pycache__/
+# local copies of input data (done in the respective directories with separate ignore files)
+#data/local_data/storage/
+#data/local_data/readable/
 
-geolife_trajectories/Data/
+# trained models and corresponding logs (done in the respective directories with separate ignore files)
+#training_results/
 
-packages/crawler/date/__pycache__/
-
-packages/crawler/weather/__pycache__/
-
-packages/utils/__pycache__/
-
-packages/crawler/.DS_Store
-
+# mac options
 .DS_Store
 
-geolife_trajectories/data.zip
 
-packages/crawler/interest_point/__pycache__/
 
-packages/model/__pycache__/
+
