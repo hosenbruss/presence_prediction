@@ -14,8 +14,8 @@ import helpers.logging
 
 
 class presence_prediction:
-    default_model_file = "Transformer_V1"       # python file within the 'models' directory, containing a lightning module.
-    default_data_procurer_file = "test_data"    # python file within the 'data' directory, containing a data_procurer.
+    default_model_file = "Transformer_V1_full_fix"       # python file within the 'models' directory, containing a lightning module.
+    default_data_procurer_file = "singleuser_V1"    # python file within the 'data' directory, containing a data_procurer.
     default_data_from_storage = False           # wether data should be retrieved from local storage if available.
     default_data_to_storage = False             # wether data should be saved to local storage.
     default_data_to_readable_file = False       # wether data should be saved in a readable format in addition to the local storage format. Independent from local storage. 
