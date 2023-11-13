@@ -85,7 +85,7 @@ class logger(Callback):
         plt.rcParams["axes.prop_cycle"] = cycler('color', ["#FFFFFF", "#D9ECF2", "#FFDEAD", "#FFC0B4", "#86b7cf", "#90A180", "#C9B0E7"])
         self.current_plot_figure = plt.figure()
         self.current_plot_dataloader = data_loader
-        self.current_plot_ax = self.current_plot_figure.add_subplot(111, autoscale_on=True, ylim=(0,1), xlim=(-1, max_epochs))
+        self.current_plot_ax = self.current_plot_figure.add_subplot(111, autoscale_on=True, ylim=(-0.05,1.05), xlim=(-1, max_epochs))
         self.current_plot_ax.xaxis.set_major_locator(plt.MultipleLocator(self.horizontal_grid_steps))
         self.current_plot_ax.set_xlabel("Epochs")
         self.current_plot_ax.set_ylabel("Loss")
@@ -159,7 +159,7 @@ class logger(Callback):
             # annotate (apparently this has to be done manually for every point)
             for index, data_point in enumerate(used_metric_data):
                 # annotate on grid lines, and always annotate first and last data point
-                if (index - 1) % self.horizontal_grid_steps != 0 and index != self.max_epochs and index != 0: continue
+                if (index - 1) % self.horizontal_grid_steps != 0 and (index + 1) != self.max_epochs and index != 0: continue
 
                 used_data_point = None
                 used_desc = None

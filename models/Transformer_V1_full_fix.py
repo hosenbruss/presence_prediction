@@ -53,9 +53,6 @@ class Transformer_V1_full_fix(pl.LightningModule):
 
         loss = self.loss_fun(filtered_pred, filtered_target)
 
-        self.log('train_loss', loss)
-        self.train_losses.append(loss.item())
-
         binary_pred = (pred > 0.5).type(torch.IntTensor) # TODO: replace with filtered_pred?
         filtered_binary_pred = binary_pred[mask]
 
@@ -65,13 +62,16 @@ class Transformer_V1_full_fix(pl.LightningModule):
         precision = precision_score(filtered_numpy_target, filtered_numpy_binary_pred)
         accuracy = accuracy_score(filtered_target, filtered_numpy_binary_pred)
 
+        
+        self.log('train_loss', loss)
         self.log('train_precision', precision)
         self.log('train_accuracy', accuracy)
+        
+        self.train_losses.append(loss.item())
         self.train_accuracies.append(accuracy)
         self.train_precisions.append(precision)
 
         self.visual_metrics["Training loss"].append(loss.item())
-
         self.visual_metrics["Training precision"].append(precision)
         self.visual_metrics["Training accuracy"].append(accuracy)
 
