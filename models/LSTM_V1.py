@@ -8,10 +8,10 @@ from sklearn.metrics import precision_score, accuracy_score
 # Expects data of type (input, input, label)
 # Expects parameters of type (input, input)
 class LSTM_V1(pl.LightningModule):
-    def __init__(self, in_dim, weather_dim, input_dim_3, hidden_dim=10, window_size=1):
+    def __init__(self, in_dim, weather_dim, input_dim_3, hidden_dim=10, window_size=1, pos_weight=2):
         super(LSTM_V1, self).__init__()
         self.lstm = Pew_LSTM(in_dim=in_dim, hidden_dim=hidden_dim, weather_dim=weather_dim, window_size=window_size)
-        self.pos_weight = torch.tensor([2/10]).cuda() if torch.cuda.is_available() else torch.tensor([2/10])
+        self.pos_weight = torch.tensor([pos_weight]).cuda() if torch.cuda.is_available() else torch.tensor([pos_weight])
         self.loss_fun = torch.nn.BCEWithLogitsLoss(pos_weight=self.pos_weight)
         
         self.visual_metrics = dict()
@@ -46,7 +46,7 @@ class LSTM_V1(pl.LightningModule):
         filtered_numpy_target = filtered_target.detach().cpu().numpy()
         filtered_numpy_binary_pred = filtered_binary_pred.detach().cpu().numpy()
 
-        precision = precision_score(filtered_numpy_target, filtered_numpy_binary_pred)
+        precision = precision_score(filtered_numpy_target, filtered_numpy_binary_pred, zero_division=0)
         accuracy = accuracy_score(filtered_numpy_target, filtered_numpy_binary_pred)
         
         self.log('train_loss', loss)

@@ -7,7 +7,7 @@ class test_data(dp):
     def _load(self, household, date, days):
         return "RawDataString1Test"
     
-    def _process(self, loaded_raw_data):
+    def _process(self, loaded_raw_data, household, date_string, days_int):
         #bool_tensor_1 = (torch.FloatTensor(10, 4).uniform_() > 0.8)
         #bool_tensor_2 = (torch.FloatTensor(5, 4).uniform_() > 0.2)
 

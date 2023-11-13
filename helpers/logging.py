@@ -46,6 +46,7 @@ class logger(Callback):
         self.live_show_graph = False
         self.live_save_graph = False
         self.horizontal_grid_steps = None
+        self.starting_epoch = 0
     
     def critical(self, text):
         if self.mode <= logger_mode.NONE: return
@@ -73,8 +74,8 @@ class logger(Callback):
         if not plt.isinteractive: plt.ion()
 
         # calculate step size for horizontal grid lines
-        max_points = max_epochs
-        self.horizontal_grid_steps = round(max_epochs/float(15))
+        max_points = max_epochs - self.starting_epoch
+        self.horizontal_grid_steps = round(max_points/float(15))
         if self.horizontal_grid_steps < 2: self.horizontal_grid_steps = 2
         for additive in range(10):
             if max_points % (self.horizontal_grid_steps + additive) == 0: 
@@ -83,9 +84,9 @@ class logger(Callback):
 
         # configure graph
         plt.rcParams["axes.prop_cycle"] = cycler('color', ["#FFFFFF", "#D9ECF2", "#FFDEAD", "#FFC0B4", "#86b7cf", "#90A180", "#C9B0E7"])
-        self.current_plot_figure = plt.figure()
+        self.current_plot_figure = plt.figure(figsize=(14, 6))
         self.current_plot_dataloader = data_loader
-        self.current_plot_ax = self.current_plot_figure.add_subplot(111, autoscale_on=True, ylim=(-0.05,1.05), xlim=(-1, max_epochs))
+        self.current_plot_ax = self.current_plot_figure.add_subplot(111, autoscale_on=True, ylim=(-0.05,1.05), xlim=(self.starting_epoch-1, max_epochs))
         self.current_plot_ax.xaxis.set_major_locator(plt.MultipleLocator(self.horizontal_grid_steps))
         self.current_plot_ax.set_xlabel("Epochs")
         self.current_plot_ax.set_ylabel("Loss")
@@ -120,46 +121,22 @@ class logger(Callback):
         last_metric_count = len(self.current_plot_lines)
 
         for graph_metric in lightning_model.visual_metrics:
-            i_graph_metric_data = lightning_model.visual_metrics[graph_metric]
 
             # add new lines if model added new metric
             if graph_metric not in self.current_plot_lines:
                 new_plot, = self.current_plot_ax.plot([], [], lw=2, label=graph_metric, marker='o', markersize=3, markevery=(1, self.horizontal_grid_steps))
                 self.current_plot_lines[graph_metric] = new_plot
 
-            # start data at epoch 0 or epoch -1, depending on when data tracking started
-            metric_start_point = 0
-            extra_data = 0
-            if len(self.extra_sanity_data) > 0 and self.extra_sanity_data.get(graph_metric, None) != None: 
-                extra_data = self.extra_sanity_data[graph_metric]
-                metric_start_point = -1
+            used_metric_data = self.get_metric_averages(lightning_model, graph_metric)
 
-            # calculate how much data there is per epoch
-            data_per_epoch = len(i_graph_metric_data)/(lightning_model.current_epoch + 1 + (1 if metric_start_point == -1 else 0))
-            if data_per_epoch != int(data_per_epoch): 
-                self.critical("Model added varying amounts of visual metric data per epoch. This may lead to inconsistent graphs as all results are averaged per epoch, assuming equal distribution.")
-            data_per_epoch = int(data_per_epoch)
-            
-            # if there is more data than epochs, assume the data is given per training step and must be averaged per epoch
-            used_metric_data = i_graph_metric_data
-            if len(i_graph_metric_data) > (lightning_model.current_epoch + 1):
-                #used_metric_data_format1 = [np.mean(i_graph_metric_data[i:i + batches_per_epoch]) for i in range(0, len(i_graph_metric_data), batches_per_epoch)]
-                used_metric_data = [np.mean(i_graph_metric_data[i:i + data_per_epoch]) for i in range(extra_data, len(i_graph_metric_data), data_per_epoch)]
-
-                # prepend metric data that wasn't given per epoch
-                if extra_data != 0:
-                    used_metric_data = [np.mean(i_graph_metric_data[0:extra_data])] + used_metric_data
-                else:
-                    used_metric_data = [None] + used_metric_data
-            
             # update data for this metric
-            self.current_plot_lines[graph_metric].set_data(range(-1, len(used_metric_data) - 1), used_metric_data)
+            self.current_plot_lines[graph_metric].set_data(range(self.starting_epoch - 1, self.starting_epoch + len(used_metric_data) - 1), used_metric_data)
             if self.use_style: self._decorate_line(self.current_plot_lines[graph_metric])
 
             # annotate (apparently this has to be done manually for every point)
             for index, data_point in enumerate(used_metric_data):
                 # annotate on grid lines, and always annotate first and last data point
-                if (index - 1) % self.horizontal_grid_steps != 0 and (index + 1) != self.max_epochs and index != 0: continue
+                if (index - 1) % self.horizontal_grid_steps != 0 and (self.starting_epoch + index - 1) != self.max_epochs and index != 0: continue
 
                 used_data_point = None
                 used_desc = None
@@ -262,6 +239,42 @@ class logger(Callback):
         self.data_procurer_name = data_procurer_name
         self.loading_locally = loading_locally
 
+    def set_starting_epoch(self, starting_epoch):
+        self.starting_epoch = starting_epoch
+
+    
+    def get_metric_averages(self, lightning_model, metric_name):
+        if not lightning_model.visual_metrics or lightning_model.visual_metrics.get(metric_name, None) == None: return None
+
+        metric_data = lightning_model.visual_metrics[metric_name]
+
+        # start data at epoch 0 or epoch -1, depending on when data tracking started
+        extra_data = 0
+        if len(self.extra_sanity_data) > 0 and self.extra_sanity_data.get(metric_name, None) != None: 
+            extra_data = self.extra_sanity_data[metric_name]
+
+        # calculate how much data there is per epoch
+        #data_per_epoch = len(metric_data)/(lightning_model.current_epoch + 1 + (1 if metric_start_point == -1 else 0))
+        data_per_epoch = (len(metric_data) - extra_data)/(lightning_model.current_epoch + 1)
+        if data_per_epoch != int(data_per_epoch): 
+            self.critical("Model added varying amounts of visual metric data per epoch. This may lead to inconsistent graphs as all results are averaged per epoch, assuming equal distribution.")
+        data_per_epoch = int(data_per_epoch)
+        
+        used_metric_data = metric_data[extra_data:]
+
+        # if there is more data than epochs, assume the data is given per training step and must be averaged per epoch
+        if len(used_metric_data) > (lightning_model.current_epoch + 1):
+            #used_metric_data_format1 = [np.mean(i_graph_metric_data[i:i + batches_per_epoch]) for i in range(0, len(i_graph_metric_data), batches_per_epoch)]
+            used_metric_data = [np.mean(metric_data[i:i + data_per_epoch]) for i in range(extra_data, len(metric_data), data_per_epoch)]
+
+        # prepend metric data that wasn't given per epoch
+        if extra_data != 0:
+            used_metric_data = [np.mean(metric_data[0:extra_data])] + used_metric_data
+        else:
+            used_metric_data = [None] + used_metric_data
+
+        return used_metric_data
+
     """
     def _update_metric_sizes(self, lightning_model):
         for graph_metric in lightning_model.visual_metrics:
@@ -297,12 +310,15 @@ class logger(Callback):
 
         if lightning_model and lightning_model.visual_metrics: 
             for overview_metric in self.default_metrics:
-                if lightning_model.visual_metrics.get(overview_metric, None) != None and len(lightning_model.visual_metrics[overview_metric]) > 0:
+                last_epoch_data = None
+                data_per_epoch = self.get_metric_averages(lightning_model, overview_metric)
+                if data_per_epoch != None and len(data_per_epoch) > 0:
+                    last_epoch_data = data_per_epoch[-1]
                     # get last average for data
-                    data_per_epoch = int(len(lightning_model.visual_metrics[overview_metric])/(lightning_model.current_epoch + 1 + (1 if self.extra_sanity_data.get(overview_metric, None) != None == -1 else 0)))
-                    last_epoch_data = lightning_model.visual_metrics[overview_metric][-data_per_epoch-1:-1]
-                    last_epoch_data = "None" if len(last_epoch_data) < 1 else str(np.mean(last_epoch_data))
-                    overview_line += "," + last_epoch_data
+                    #data_per_epoch = int(len(lightning_model.visual_metrics[overview_metric])/(lightning_model.current_epoch + 1 + (1 if self.extra_sanity_data.get(overview_metric, None) != None == -1 else 0)))
+                    #last_epoch_data = lightning_model.visual_metrics[overview_metric][-data_per_epoch-1:-1]
+                    #last_epoch_data = "None" if len(last_epoch_data) < 1 else str(np.mean(last_epoch_data))
+                overview_line += "," + str(last_epoch_data)
 
         return overview_line
 
@@ -396,11 +412,12 @@ class logger(Callback):
         self._update_version_overview(lightning_model)
 
         # Automatic console outputs
-        # TODO: make more dynamic?
         cur_epoch = lightning_model.current_epoch
-        last_train_loss = lightning_model.train_losses[-1]
-        last_val_loss = lightning_model.val_losses[-1]
-        self.info(f" Epoch {cur_epoch} ended --- Last training step loss: {last_train_loss} --- Validation loss: {last_val_loss} ")
+        last_train_loss = self.get_metric_averages(lightning_model, "Training loss")
+        last_train_loss = round(last_train_loss[-1], 15) if len(last_train_loss) > 1 else None
+        last_val_loss = self.get_metric_averages(lightning_model, "Validation loss")
+        last_val_loss = round(last_val_loss[-1], 15) if len(last_val_loss) > 1 else None
+        self.info(f" Epoch {cur_epoch} ended --- Training loss: {last_train_loss} --- Validation loss: {last_val_loss} ")
     
 
 

@@ -15,7 +15,7 @@ from .internal.crawler.interest_point.load_ip_data import get_ip_frame
 class prediction_test_empty(dp):
     time_slots = 72
     position_data_slots = 13
-    time_data_slots = 8
+    time_data_slots = 9
 
     def _load(self, household, date_string, days_int):
         text_data = ""
@@ -27,7 +27,7 @@ class prediction_test_empty(dp):
         return date_object.isoformat() + ";" + str(days_int)
 
     
-    def _process(self, loaded_raw_data):
+    def _process(self, loaded_raw_data, household, date_string, days_int):
         prediction_date = datetime.date.fromisoformat(loaded_raw_data.split(";")[0])
         prediction_duration = int(loaded_raw_data.split(";")[1])
         
@@ -43,7 +43,7 @@ class prediction_test_empty(dp):
             i_prediction_date = prediction_date + datetime.timedelta(days=day)
 
             is_holiday = i_prediction_date.strftime('%Y-%m-%d %H:%M:%S') in ger_holidays
-            is_holiday_tensor = torch.full((1, 1), is_holiday).reshape(1)
+            is_holiday_tensor = torch.nn.functional.one_hot(torch.tensor(is_holiday), 2).float()
             weekday = i_prediction_date.weekday()
             weekday_tensor = torch.nn.functional.one_hot(torch.tensor(weekday), 7).float()
 

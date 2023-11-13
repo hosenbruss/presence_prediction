@@ -1,5 +1,9 @@
+import logging
+from torch import nn, tensor, int64
 import pandas as pd
-from ..data.prediction_test_empty import prediction_test_empty
+
+#from ..data.prediction_test_empty import prediction_test_empty
+#import torch
 
 class tester:
     def __init__():
@@ -37,6 +41,18 @@ class unit_tests:
     def test_dp(self):
         test_obj = prediction_test_empty("24.10.2023")
         test_obj._process("2023-10-24")
+
+    def test_one_hot(self):
+        print("Intended:")
+        print(nn.functional.one_hot(tensor([0,1,2,3,4,5,6], dtype=int64)).float())
+
+        print("Actual:")
+        print(nn.functional.one_hot(tensor([1,2,3,4,5,6], dtype=int64)).float())
+
+
+        print("Holidays: ")
+        print(nn.functional.one_hot(tensor([True, False], dtype=int64)).float())
     
 tests = unit_tests()
-tests.test_dp()
+#tests.test_dp()
+tests.test_one_hot()

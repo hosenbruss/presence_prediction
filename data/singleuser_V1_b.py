@@ -39,7 +39,7 @@ class singleuser_V1_b(dp):
         return text_data
 
     
-    def _process(self, loaded_raw_data):
+    def _process(self, loaded_raw_data, household, date_string, days_int):
         json_data = json.loads(loaded_raw_data)
         
         home_coordinate = json_data[0]['coordinate']
@@ -119,11 +119,11 @@ class singleuser_V1_b(dp):
         # condition = one_hot(condition)
 
         is_holiday_np = np.array(df['is_holiday'].to_numpy(), dtype='float')
-        is_holiday_values = torch.nn.functional.one_hot(torch.tensor(is_holiday_np[~np.isnan(is_holiday_np)], dtype=torch.int64)).float()
+        is_holiday_values = torch.nn.functional.one_hot(torch.tensor(is_holiday_np[~np.isnan(is_holiday_np)], dtype=torch.int64), 2).float()
         is_holiday = torch.full((is_holiday_np.shape[0], is_holiday_values.shape[1]), torch.nan)
         is_holiday[torch.tensor(~np.isnan(is_holiday_np))] = is_holiday_values
         weak_day_np = np.array(df['weak_day'].to_numpy(), dtype='float')
-        weak_day_values = torch.nn.functional.one_hot(torch.tensor(weak_day_np[~np.isnan(weak_day_np)], dtype=torch.int64)).float()
+        weak_day_values = torch.nn.functional.one_hot(torch.tensor(weak_day_np[~np.isnan(weak_day_np)], dtype=torch.int64), 7).float()
         weak_day = torch.full((weak_day_np.shape[0], weak_day_values.shape[1]), torch.nan)
         weak_day[torch.tensor(~np.isnan(weak_day_np))] = weak_day_values
 
@@ -135,13 +135,9 @@ class singleuser_V1_b(dp):
                     weak_day],
                 axis=1)
         
-        print(x_additional.shape)
-
         # Label data
         distance_2_home_np = df['distance_2_home'].to_numpy()
-        print(f"distance_2_home_np length: {len(distance_2_home_np)} and shape {distance_2_home_np.shape}")
         y = torch.from_numpy(np.where(np.isnan(distance_2_home_np), np.nan, distance_2_home_np < 500)).float()
-        print(f"y length: {len(y)} and shape {y.shape}")
 
         # TODO: Output y and see where/how dim changes, then try to understand all dim changes
 
@@ -149,8 +145,6 @@ class singleuser_V1_b(dp):
         x_input_additional = x_additional.view(n_days, n_slots, -1)
         target = y.view(n_days, n_slots, -1)
         target = target.contiguous()
-
-        print(f"target length: {len(target)} and shape {target.shape}")
 
         # # Step 4: Create a new column 'datestr' as a string representation of the datetime
         # df['datestr'] = df['date_time']
@@ -174,15 +168,11 @@ class singleuser_V1_b(dp):
         #print(f"third x_input occurence length: {len(x_input)} and shape {x_input.shape}")
         x_train_add=x_input_additional[:day_threshold]
         target_train=target[:day_threshold,...,0]
-        print(f"target_train length: {len(target_train)} and shape {target_train.shape}")
-        print(f"first input length: {len(x_train)} and shape {x_train.shape}")
-        print(f"second input length: {len(x_train_add)} and shape {x_train_add.shape}")
-        print(f"target length: {len(target_train)} and shape {target_train.shape}")
         training_data = TensorDataset(x_train, x_train_add, target_train) 
 
         x_val=x_input[day_threshold:]
         x_val_add=x_input_additional[day_threshold:]
-        target_val=target[day_threshold:,...,0]
+        target_val=target[day_threshold:,...,0] # TODO: Why this syntax?
         validation_data = TensorDataset(x_val, x_val_add, target_val) 
         
         return training_data, validation_data
@@ -190,7 +180,7 @@ class singleuser_V1_b(dp):
     def _set_data_headers(self):
         data_headers = [
             ["Lat", "Long", "From Home", "From POI 1", "From POI 2", "From POI 3", "From POI 4", "From POI 5", "From POI 6", "From POI 7", "From POI 8", "FromPOI 9", "From POI 10"],
-            ["Is Holiday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+            ["Not Holiday", "Is Holiday 2", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
             ["Label"]
         ]
 

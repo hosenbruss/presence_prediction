@@ -17,7 +17,7 @@ class template(dp):
         return text_data
 
     
-    def _process(self, loaded_raw_data):
+    def _process(self, loaded_raw_data, household, date_string, days_int):
 
         processed_training_data_input_1 = None
         processed_training_data_input_2 = None

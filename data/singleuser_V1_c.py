@@ -39,7 +39,7 @@ class singleuser_V1_c(dp):
         return text_data
 
     
-    def _process(self, loaded_raw_data):
+    def _process(self, loaded_raw_data, household, date_string, days_int):
         json_data = json.loads(loaded_raw_data)
         
         home_coordinate = json_data[0]['coordinate']
@@ -119,11 +119,11 @@ class singleuser_V1_c(dp):
         # condition = one_hot(condition)
 
         is_holiday_np = np.array(df['is_holiday'].to_numpy(), dtype='float')
-        is_holiday_values = torch.nn.functional.one_hot(torch.tensor(is_holiday_np[~np.isnan(is_holiday_np)], dtype=torch.int64)).float()
+        is_holiday_values = torch.nn.functional.one_hot(torch.tensor(is_holiday_np[~np.isnan(is_holiday_np)], dtype=torch.int64), 2).float()
         is_holiday = torch.full((is_holiday_np.shape[0], is_holiday_values.shape[1]), torch.nan)
         is_holiday[torch.tensor(~np.isnan(is_holiday_np))] = is_holiday_values
         weak_day_np = np.array(df['weak_day'].to_numpy(), dtype='float')
-        weak_day_values = torch.nn.functional.one_hot(torch.tensor(weak_day_np[~np.isnan(weak_day_np)], dtype=torch.int64)).float()
+        weak_day_values = torch.nn.functional.one_hot(torch.tensor(weak_day_np[~np.isnan(weak_day_np)], dtype=torch.int64), 7).float()
         weak_day = torch.full((weak_day_np.shape[0], weak_day_values.shape[1]), torch.nan)
         weak_day[torch.tensor(~np.isnan(weak_day_np))] = weak_day_values
 

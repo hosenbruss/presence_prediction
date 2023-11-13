@@ -107,7 +107,7 @@ class data_procurer:
 
         # create processed data
         self.logger.info(f"Processing data.")
-        self.datasets = self._process(self.raw_data)
+        self.datasets = self._process(self.raw_data, household, date_string, days_int)
         self.datasets_size = self.get_dataset_size()
         self.logger.info(f"Aquired {self.datasets_size} Bytes of processed data.")
 
@@ -133,7 +133,7 @@ class data_procurer:
             datasets_size = 0
             for training_tensor in self.datasets[0].tensors:
                 datasets_size += self.get_tensor_data_size(training_tensor)
-            if len(self.datasets) > 0 and self.datasets[1] != None:
+            if len(self.datasets) > 1 and self.datasets[1] != None:
                 for validation_tensor in self.datasets[1].tensors:
                     datasets_size += self.get_tensor_data_size(validation_tensor)
         except Exception as e:
@@ -359,7 +359,6 @@ class data_procurer:
     The last tensor in every DataLoader is presumed to be the target output. Pass a Tensor filled with NaN values if there are no labels available.
     All previous tensors are presumed to be the input data for the model. Up to three inputs are usable.
     If the data_procurer only provides data for predictions, the validation DataSet is not used and may be any value.
-    If the string is in JSON format, an additional CSV-file may be created for manual inspection upon every new live procurement depending on the data procurers arguments.
     """
     def _process(self): 
         raise NotImplementedError("The specified data procurer does not implement the neccessary function '_process'.")

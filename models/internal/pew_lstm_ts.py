@@ -88,8 +88,10 @@ class Pew_LSTM_layer_TS(nn.Module):
                 else:
                     h_m = x_input[d - 14 * 2, t, :].unsqueeze(0).t()
 
-                x = x_input[d, t, :].unsqueeze(0).t()  # [input_dim, 1]
-                weather_t = x_weather[d, t, :].unsqueeze(0).t()  # [weather_dim, 1]
+                #x = x_input[d, t, :].unsqueeze(0).t()  # [input_dim, 1]
+                #weather_t = x_weather[d, t, :].unsqueeze(0).t()  # [weather_dim, 1]
+                x = x_input[0:d, t, :].t()  # [input_dim, 1]
+                weather_t = x_weather[0:d, t, :].t()  # [weather_dim, 1]
 
                 # replace h_t with ho
                 h_o = torch.sigmoid(self.w_d @ h_d + self.w_w @ h_w + self.w_t @ h_t +
@@ -112,8 +114,8 @@ class Pew_LSTM_layer_TS(nn.Module):
                 c_next = f * c_t + i * g  # [hidden_dim, 1]
                 h_next = o * torch.tanh(c_next)  # [hidden_dim, 1]
 
-                h_output[d, t] = h_next.t().squeeze(0)
-                c_output[d, t] = c_next.t().squeeze(0)
+                h_output[0:d, t] = h_next.t()
+                c_output[0:d, t] = c_next.t()
 
                 h_t = h_next
                 c_t = c_next
