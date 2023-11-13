@@ -9,6 +9,7 @@ import numpy as np
 
 from datetime import date, timedelta
 from pytorch_lightning.loggers import CSVLogger
+from pytorch_lightning.callbacks import ModelCheckpoint 
 from torch.utils.data import DataLoader, TensorDataset
 
 import helpers.logging
@@ -63,8 +64,14 @@ class presence_prediction:
         self.logger = helpers.logging.logger(self.logging_mode)
 
         # initialize trainer (for logging)
+        checkpoint_callback = ModelCheckpoint(
+            filename="manual_ckpt",
+            save_top_k=1, 
+            monitor='val_loss', 
+            mode='min'
+        ) 
         if not os.path.exists(self.log_base_directory): os.makedirs(self.log_base_directory)
-        self.trainer = pl.Trainer(max_epochs=self.epochs + 1, log_every_n_steps=1, accelerator=self.accelerator, devices="auto", default_root_dir=self.log_base_directory, callbacks=self.logger, logger=CSVLogger(save_dir=self.log_base_directory), num_sanity_val_steps=-1)
+        self.trainer = pl.Trainer(max_epochs=self.epochs + 1, log_every_n_steps=1, accelerator=self.accelerator, devices="auto", default_root_dir=self.log_base_directory, callbacks=[checkpoint_callback, self.logger], logger=CSVLogger(save_dir=self.log_base_directory), num_sanity_val_steps=-1)
         self.log_directory = self.trainer.logger.log_dir
         self.logger.set_experiment_info(self.log_directory, self.trainer.logger.version, self.model_file, self.data_procurer_file, self.data_from_storage)
 
@@ -231,14 +238,14 @@ class presence_prediction:
         self.logger.info(f"Performing prediction on dataset of shape {shape_string}. ")
 
         # disable randomness, dropout, etc...
-        self.model.eval()
-        self.model.freeze()
+        #self.model.eval()
+        #self.model.freeze()
 
         
         results = None 
 
         # TODO Test predictions immediatly after training?
-        # TODO Why is there no logging? <---
+        # TODO Why is there no logging?
         # TODO https://discuss.pytorch.org/t/inconsistent-results-when-printing-variables/111902/19 update pytorch?
         # TODO use scilearn metrics
 

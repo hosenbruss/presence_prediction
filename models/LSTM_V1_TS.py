@@ -22,6 +22,7 @@ class LSTM_V1_TS(pl.LightningModule):
         self.visual_metrics["Validation precision"] = []
         self.visual_metrics["Validation accuracy"] = []
         
+        print(f"INITIALIZED WITH PARAMS {in_dim}, {weather_dim}")
 
         self.save_hyperparameters() 
 
