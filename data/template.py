@@ -9,7 +9,7 @@ from torch.utils.data import TensorDataset
 from .internal.data_procurer import data_procurer as dp
 
 class template(dp):
-    def _load(self, household, date_string, days_string):
+    def _load(self, **kwargs) -> str:
         text_data = ""
 
         # TODO: load data in string format
@@ -17,7 +17,7 @@ class template(dp):
         return text_data
 
     
-    def _process(self, loaded_raw_data, household, date_string, days_int):
+    def _process(self, loaded_raw_data, **kwargs) -> list[tuple[TensorDataset]]:
 
         processed_training_data_input_1 = None
         processed_training_data_input_2 = None
@@ -37,10 +37,10 @@ class template(dp):
     # optional; only used for CSV-creation
     def _set_data_headers(self):
         data_headers = [
-            ["Input 1, Column 1", "Input 1, Column 2", "Input 1, Column 3", "Input 1, Column 4", ],
-            ["Input 2, Column 1", "Input 2, Column 2", "Input 2, Column 3", "Input 2, Column 4", ],
+            ["Input 1, Column 1", "Input 1, Column 2", "Input 1, Column 3", "Input 1, Column 4", "..."],
+            ["Input 2, Column 1", "Input 2, Column 2", "Input 2, Column 3", "Input 2, Column 4", "..."],
             #...
-            ["Label, Column 1, Label, Column 2"]
+            ["Label, Column 1", "Label, Column 2", "..."]
         ]
 
         return data_headers

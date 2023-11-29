@@ -15,7 +15,7 @@ class prediction_test_user_b(dp):
     usr_id = 'CUSTOMER_78db5215-de12-460d-97e7-23000d9b4950' #'4147127f-1c47-4de8-8e43-58f19d41b418'
     geo_hash_home = '2zudz'
 
-    def _load(self, household, date, days):
+    def _load(self, **kwargs) -> str:
         
         urls = ['https://rl.green-convenience.com/api/v1/positions/convert/' + self.geo_hash_home,
                 "https://rl.green-convenience.com/api/v1/positions/preprocess/" + self.usr_id + "/" + self.geo_hash_home]
@@ -40,9 +40,10 @@ class prediction_test_user_b(dp):
         return text_data
 
     
-    def _process(self, loaded_raw_data, household, date_string, days_int):
+    def _process(self, loaded_raw_data, **kwargs) -> list[tuple[TensorDataset]]:
+        
         json_data = json.loads(loaded_raw_data)
-        prediction_start_date = datetime.date.fromisoformat(date_string)
+        prediction_start_date = datetime.date.fromisoformat(kwargs["date"])
         
         home_coordinate = json_data[0]['coordinate']
         # TODO: Filter raw data further. Seems to rarely contain some datetimes twice (e.g. line 6881, 6882)
@@ -64,7 +65,7 @@ class prediction_test_user_b(dp):
         date_df = get_date_frame(main_df)
 
         # TODO Define kmeans hyper param
-        n_clusters = 10
+        n_clusters = 0
         # TODO: check if distance is correct. Distances are currently significantly higher than differences in lat/long
         ip_df = get_ip_frame(main_df, home_coordinate, n_clusters=n_clusters, spherical_dist=False)
 

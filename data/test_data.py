@@ -4,10 +4,10 @@ import torch
 
 class test_data(dp):
 
-    def _load(self, household, date, days):
+    def _load(self, **kwargs) -> str:
         return "RawDataString1Test"
     
-    def _process(self, loaded_raw_data, household, date_string, days_int):
+    def _process(self, loaded_raw_data, **kwargs) -> list[tuple[TensorDataset]]:
         #bool_tensor_1 = (torch.FloatTensor(10, 4).uniform_() > 0.8)
         #bool_tensor_2 = (torch.FloatTensor(5, 4).uniform_() > 0.2)
 

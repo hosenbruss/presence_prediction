@@ -114,8 +114,8 @@ class Pew_LSTM_layer_TS(nn.Module):
                 c_next = f * c_t + i * g  # [hidden_dim, 1]
                 h_next = o * torch.tanh(c_next)  # [hidden_dim, 1]
 
-                h_output[0:d, t] = h_next.t()
-                c_output[0:d, t] = c_next.t()
+                h_output[1:d+1, t] = h_next.t()
+                c_output[1:d+1, t] = c_next.t()
 
                 h_t = h_next
                 c_t = c_next

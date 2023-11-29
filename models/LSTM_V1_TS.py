@@ -21,8 +21,6 @@ class LSTM_V1_TS(pl.LightningModule):
         self.visual_metrics["Validation loss"] = []
         self.visual_metrics["Validation precision"] = []
         self.visual_metrics["Validation accuracy"] = []
-        
-        print(f"INITIALIZED WITH PARAMS {in_dim}, {weather_dim}")
 
         self.save_hyperparameters() 
 
@@ -99,20 +97,3 @@ class LSTM_V1_TS(pl.LightningModule):
         self.visual_metrics["Validation accuracy"].append(accuracy)
 
         return {'val_loss': loss}
-
-        # TODO: RETURN VALUE? https://lightning.ai/docs/pytorch/stable/common/lightning_module.html
-
-    #def on_validation_epoch_end(self):
-    #    super().on_validation_epoch_end()
-    #    print("")
-    #    print("")
-    #    print(self.validation_step_outputs[-1])
-    #    print("")
-        
-
-    #def on_train_epoch_end(self) -> None:
-    #    super().on_train_epoch_end()
-    #    print("")
-    #    print("")
-    #    print(self.train_step_outputs[-1])
-    #    print("")

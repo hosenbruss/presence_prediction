@@ -14,7 +14,7 @@ class singleuser_V1_d(dp):
     usr_id = 'CUSTOMER_f1a2fa80-0350-493e-b11a-42165ace4c5e' #'4147127f-1c47-4de8-8e43-58f19d41b418'
     geo_hash_home = 'n984s'
 
-    def _load(self, household, date, days):
+    def _load(self, **kwargs) -> str:
         
         urls = ['https://rl.green-convenience.com/api/v1/positions/convert/' + self.geo_hash_home,
                 "https://rl.green-convenience.com/api/v1/positions/preprocess/" + self.usr_id + "/" + self.geo_hash_home]
@@ -39,7 +39,7 @@ class singleuser_V1_d(dp):
         return text_data
 
     
-    def _process(self, loaded_raw_data, household, date_string, days_int):
+    def _process(self, loaded_raw_data, **kwargs) -> list[tuple[TensorDataset]]:
         json_data = json.loads(loaded_raw_data)
         
         home_coordinate = json_data[0]['coordinate']

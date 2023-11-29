@@ -14,7 +14,7 @@ class singleuser_V1_b(dp):
     usr_id = 'CUSTOMER_78db5215-de12-460d-97e7-23000d9b4950' #'4147127f-1c47-4de8-8e43-58f19d41b418'
     geo_hash_home = '2zudz'
 
-    def _load(self, household, date, days):
+    def _load(self, **kwargs) -> list[tuple[TensorDataset]]:
         
         urls = ['https://rl.green-convenience.com/api/v1/positions/convert/' + self.geo_hash_home,
                 "https://rl.green-convenience.com/api/v1/positions/preprocess/" + self.usr_id + "/" + self.geo_hash_home]
@@ -39,7 +39,7 @@ class singleuser_V1_b(dp):
         return text_data
 
     
-    def _process(self, loaded_raw_data, household, date_string, days_int):
+    def _process(self, loaded_raw_data, **kwargs) -> list[tuple[TensorDataset]]:
         json_data = json.loads(loaded_raw_data)
         
         home_coordinate = json_data[0]['coordinate']
@@ -56,7 +56,7 @@ class singleuser_V1_b(dp):
         date_df = get_date_frame(main_df)
 
         # TODO Define kmeans hyper param
-        n_clusters = 10
+        n_clusters = 0
         # TODO: check if distance is correct. Distances are currently significantly higher than differences in lat/long
         ip_df = get_ip_frame(main_df, home_coordinate, n_clusters=n_clusters, spherical_dist=False)
 
@@ -66,8 +66,9 @@ class singleuser_V1_b(dp):
                         # weather_df.reset_index(drop=True),
                         date_df.reset_index(drop=True)], axis=1)
 
-        # TODO zero padding of data
-        # Ensure "timestamp" column is in datetime format
+        # TODO: Old TODOS:
+        # - "zero padding of data"?
+        # - Ensure "timestamp" column is in datetime format
         # df['timestamp'] = pd.to_datetime(df['timestamp'])
 
         # Calculate the earliest and latest dates in the DataFrame
@@ -77,8 +78,6 @@ class singleuser_V1_b(dp):
         # Create a new datetime range with 15-minute intervals from 6 am to 12 pm
         # TODO: Make sure this acually encompasses the last 15 min or remove them completely?
         # TODO: Potentially restrict time frame to the ones actual data is present for? Currently 8:00 to 20:45
-        # TODO: Where does 6 am come from? Is it even enforced?
-
         time_range = pd.date_range(start=str(earliest_date), end=str(latest_date) + ' 23:59:00', freq='15T')
 
         # Create a new DataFrame with the datetime range
@@ -104,7 +103,7 @@ class singleuser_V1_b(dp):
             df['long'].to_numpy(),
             df['distance_2_home'].to_numpy()]
 
-        # TODO Define kmeans hyper param
+        # TODO Old: Define kmeans hyper param
         # TODO PB: Also include hotspots locations for multiple users so information of one user can be used to infer information about new users if they visit the same location?
         for i in range(n_clusters):
             x_traj_list.append(df['distance_2_ip_' + str(i)].to_numpy())
@@ -139,8 +138,6 @@ class singleuser_V1_b(dp):
         distance_2_home_np = df['distance_2_home'].to_numpy()
         y = torch.from_numpy(np.where(np.isnan(distance_2_home_np), np.nan, distance_2_home_np < 500)).float()
 
-        # TODO: Output y and see where/how dim changes, then try to understand all dim changes
-
         x_input = x_traj.view(n_days, n_slots, -1)
         x_input_additional = x_additional.view(n_days, n_slots, -1)
         target = y.view(n_days, n_slots, -1)
@@ -149,11 +146,10 @@ class singleuser_V1_b(dp):
         # # Step 4: Create a new column 'datestr' as a string representation of the datetime
         # df['datestr'] = df['date_time']
 
-        #
+    
         x_input = x_input.nan_to_num().contiguous()
         x_input_additional = x_input_additional.nan_to_num().contiguous()
 
-        #print(f"second x_input occurence length: {len(x_input)} and shape {x_input.shape}")
         TRAIN_PERCENT=80
         def compute_day_threshold(target, train_val_rat=0.8):
             num_t_slots = (~target.isnan()).sum(axis=1)[:, 0]
@@ -165,7 +161,6 @@ class singleuser_V1_b(dp):
         
 
         x_train=x_input[:day_threshold]
-        #print(f"third x_input occurence length: {len(x_input)} and shape {x_input.shape}")
         x_train_add=x_input_additional[:day_threshold]
         target_train=target[:day_threshold,...,0]
         training_data = TensorDataset(x_train, x_train_add, target_train) 
@@ -179,7 +174,8 @@ class singleuser_V1_b(dp):
     
     def _set_data_headers(self):
         data_headers = [
-            ["Lat", "Long", "From Home", "From POI 1", "From POI 2", "From POI 3", "From POI 4", "From POI 5", "From POI 6", "From POI 7", "From POI 8", "FromPOI 9", "From POI 10"],
+            #["Lat", "Long", "From Home", "From POI 1", "From POI 2", "From POI 3", "From POI 4", "From POI 5", "From POI 6", "From POI 7", "From POI 8", "FromPOI 9", "From POI 10"],
+            ["Lat", "Long", "From Home"],
             ["Not Holiday", "Is Holiday 2", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
             ["Label"]
         ]

@@ -17,17 +17,17 @@ class prediction_test_empty(dp):
     position_data_slots = 13
     time_data_slots = 9
 
-    def _load(self, household, date_string, days_int):
+    def _load(self, **kwargs) -> str:
         text_data = ""
 
         # TODO: load data in string format
-        date_object = datetime.date.fromisoformat(date_string)
+        date_object = datetime.date.fromisoformat(kwargs["date"])
         self.date = date_object
 
-        return date_object.isoformat() + ";" + str(days_int)
+        return date_object.isoformat() + ";" + str(kwargs["days"])
 
     
-    def _process(self, loaded_raw_data, household, date_string, days_int):
+    def _process(self, loaded_raw_data, **kwargs) -> list[tuple[TensorDataset]]:
         prediction_date = datetime.date.fromisoformat(loaded_raw_data.split(";")[0])
         prediction_duration = int(loaded_raw_data.split(";")[1])
         

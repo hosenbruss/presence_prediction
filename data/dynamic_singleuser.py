@@ -1,0 +1,55 @@
+import json
+import argparse
+import datetime
+
+from torch.utils.data import TensorDataset
+
+from .internal.data_procurer import data_procurer
+from .internal.data_processing import data_processing_util
+
+
+class dynamic_singleuser(data_procurer):
+
+    def _load(self, **kwargs) -> str:
+        user_internal_id = kwargs['user']
+        self.logger.info(f"Retrieving IDs for user {user_internal_id}.")
+
+        # get user's IDs
+        user_ids = data_processing_util.get_user_by_id(user_internal_id)
+        self.logger.info(f"Retrieved user URL components: {user_ids.iloc[0][user_ids.columns[1]]}, {user_ids.iloc[0][user_ids.columns[2]]}.")
+
+        # get raw data
+        raw_data = data_processing_util.load_user_data(user_ids.iloc[0][user_ids.columns[1]], user_ids.iloc[0][user_ids.columns[2]])
+        self.logger.info("Retrieved user data from URL.")
+
+        return raw_data
+
+    
+    def _process(self, loaded_raw_data, **kwargs) -> list[tuple[TensorDataset]]:
+        # load raw data from JSON string
+        json_data = json.loads(loaded_raw_data)
+        
+        # split raw data
+        home_coordinate = json_data[0]['coordinate']
+        user_data = json_data[1]
+
+        # set timespan for prediction
+        prediction_end_date = None
+        if kwargs.get("date", None) != None: prediction_end_date = datetime.date.fromisoformat(kwargs["date"])
+        if kwargs.get("days", None) != None: prediction_end_date += datetime.timedelta(days=kwargs["days"])
+        self.logger.info(f"Procuring data for given latest date: {prediction_end_date}.")
+
+        # process data
+        training_data, validation_data = data_processing_util.process_user(home_coordinate, user_data, min_date=None, max_date=prediction_end_date, validation_split_position=kwargs.get("split", None))
+        return training_data, validation_data
+    
+    
+    def _set_data_headers(self):
+        data_headers = [
+            #["Lat", "Long", "From Home", "From POI 1", "From POI 2", "From POI 3", "From POI 4", "From POI 5", "From POI 6", "From POI 7", "From POI 8", "FromPOI 9", "From POI 10"],
+            ["Lat", "Long", "Home-Distance"],
+            ["Not Holiday", "Is Holiday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+            ["Label"]
+        ]
+
+        return data_headers

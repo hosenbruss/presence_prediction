@@ -81,14 +81,14 @@ class data_procurer:
         self.processed_readable_file = self.generate_full_filename(self.base_filename, False, False)
 
     
-    def load(self, household, date_string, days_int):
+    def load(self, shift = None, **kwargs):
         self.logger.info(f"Data procurer {self.__class__.__name__} starts loading data from {self.get_source_name()}.")
     
         # load raw data
         if self.from_storage:
             self.raw_data = self.load_raw_data_from_storage_file()
         else:
-            self.raw_data = self._load(household, date_string, days_int)
+            self.raw_data = self._load(**kwargs)
 
         if self.raw_data == "" or self.raw_data == None: raise ValueError("Data could not be loaded.")
         
@@ -107,7 +107,7 @@ class data_procurer:
 
         # create processed data
         self.logger.info(f"Processing data.")
-        self.datasets = self._process(self.raw_data, household, date_string, days_int)
+        self.datasets = self.process_raw_data(shift, **kwargs)
         self.datasets_size = self.get_dataset_size()
         self.logger.info(f"Aquired {self.datasets_size} Bytes of processed data.")
 
@@ -117,6 +117,67 @@ class data_procurer:
             if processed_data_readable: self.logger.info(f"Saved readable processed data to file {self.processed_readable_file}.")
 
         return self.datasets
+    
+    def process_raw_data(self, shift = None, **kwargs):
+        # let subclass perform its preprocessing
+        processed_data_sets = self._process(self.raw_data, **kwargs)
+
+        shifted_data_sets = []
+        # assume data procurer subclass returned only one set of training and validation data
+        if type(processed_data_sets) is tuple and len(processed_data_sets) == 2:
+            shifted_data_sets.append(processed_data_sets)
+        # assume data procurer subclass returned a list of sets of training and validation data
+        elif type(processed_data_sets) == list and type(processed_data_sets[0]) == tuple:
+            shifted_data_sets = processed_data_sets
+        else:
+            raise TypeError("The data procurer has returned invalid data and is likely not implemented correctly. A data procurer's data processing must return a single tuple or a list of tuples. These tuples must contain a data set for training and optionally for validation.")
+
+        # shift data
+        shift = self.interpret_shift_string(shift)
+        if shift != None and shift != 0:
+            for i_user_data in shifted_data_sets:
+                for i_user_set in range(2): # training and validation
+                    if i_user_data[i_user_set] != None:
+                        shift_dims = 1
+                        if len(i_user_data[i_user_set].tensors[0].shape) > 2: shift_dims = 2
+                        # assume first tensor contains future unknowns (the type of input data that must be shifted) and shift its contents according to shift param
+                        # TODO: If neccessary, make sure this actually shifts time slots onto previous days (likely needs to be flattened, which should happen when using different params for roll)
+                        # additionally remove first rows from all tensors as the input data is now incomplete
+                        new_tensors = []
+                        for i_user_tensor_num in range(len(i_user_data[i_user_set].tensors)):
+                            if shift_dims >= 2:
+                                if i_user_tensor_num == 0: 
+                                    new_tensors.append(i_user_data[i_user_set].tensors[i_user_tensor_num].roll(shift, (0, 1))[shift[0]:,shift[1]:])
+                                else:
+                                    new_tensors.append(i_user_data[i_user_set].tensors[i_user_tensor_num][shift[0]:,shift[1]:])
+                            else:
+                                if i_user_tensor_num == 0:
+                                    new_tensors.append(i_user_data[i_user_set].tensors[i_user_tensor_num].roll(shift[0], 0)[shift[0]:])    
+                                else:
+                                    new_tensors.append(i_user_data[i_user_set].tensors[i_user_tensor_num][shift[0]:])
+                        i_user_data[i_user_set].tensors = tuple(new_tensors)
+
+
+        return shifted_data_sets
+
+
+    def interpret_shift_string(self, shift_string):
+        if type(shift_string) is str:
+            if str.count(shift_string, ":") > 0:
+                shift_string = str.split(shift_string, ":")
+                return int(shift_string[0]), int(shift_string[1])
+            else:
+                return tuple(int(shift_string),)
+        elif type(shift_string) is tuple:
+            return shift_string
+        elif type(shift_string) is int:
+            return (shift_string,)
+        elif shift_string == None:
+            return None
+        else:
+            raise ValueError("Invalid shift string has been provided.")
+        
+
 
     def get_raw_data_size(self):
         raw_data_size = None
@@ -131,11 +192,12 @@ class data_procurer:
         datasets_size = None
         try:
             datasets_size = 0
-            for training_tensor in self.datasets[0].tensors:
-                datasets_size += self.get_tensor_data_size(training_tensor)
-            if len(self.datasets) > 1 and self.datasets[1] != None:
-                for validation_tensor in self.datasets[1].tensors:
-                    datasets_size += self.get_tensor_data_size(validation_tensor)
+            for i_user_data in self.datasets:
+                for training_tensor in i_user_data[0].tensors:
+                    datasets_size += self.get_tensor_data_size(training_tensor)
+                if len(self.datasets) > 1 and i_user_data[1] != None:
+                    for validation_tensor in i_user_data[1].tensors:
+                        datasets_size += self.get_tensor_data_size(validation_tensor)
         except Exception as e:
             self.logger.critical(f"Could not read size of processed data aquired by {self.__class__.__name__} due to exception: {e}.")
             datasets_size = "Unknown"
@@ -235,10 +297,9 @@ class data_procurer:
         except: 
             self.logger.critical("Could not save raw data to readable file since data could not be parsed by JSON-parser.")
             json_data = None
+            return False
         
         full_csv_text_data = ""
-
-        #dimension = 0
 
         first_dim_type = "Unknown"
         if isinstance(json_data, dict): first_dim_type = "dict"
@@ -293,53 +354,57 @@ class data_procurer:
         else:
             self.logger.info("Data procurer did not provide valid column names for processed data. CSV-file will be saved without column headers.")
 
-        # try to get 2D representation of final processed DataSets returned by sub class
-        for dataset_type in ["training", "validation"]:
-            if dataset_type == "validation" and (len(self.datasets) < 2 or self.datasets[1] == None): continue
-            
-            for index, dt_tensor in enumerate(self.datasets[0 if dataset_type == "training" else 1].tensors):
-                full_training_csv_text_data = "sep=," + "\n"
+        for user_index, i_user_dataset in enumerate(self.datasets):
 
-                #training_tensor_flat = torch.flatten(dt_tensor, len(dt_tensor.shape) - 2, len(dt_tensor.shape) - 1) # remove last dimension    
-                training_tensor_flat = torch.flatten(dt_tensor, 0, len(dt_tensor.shape) - 2) if len(dt_tensor.shape) > 2 else dt_tensor # remove first dimension(s) until tensor is 2D
+            # try to get 2D representation of final processed DataSets returned by sub class
+            for dataset_type in ["training", "validation"]:
+                if dataset_type == "validation" and (len(i_user_dataset) < 2 or i_user_dataset[1] == None): continue
+                
+                for index, dt_tensor in enumerate(i_user_dataset[0 if dataset_type == "training" else 1].tensors):
+                    full_training_csv_text_data = "sep=," + "\n"
 
-                # try deducting desired 2D target shape by given headers 
-                used_column_axis = None
-                used_column_header = None
-                if named_tensors > index: 
-                    headers_fit = False
-                    # TODO (optional): Make more dynamic by looking for the right dimension before reshaping. Dimension with correct length should exist from beginning.  
-                    # see if one of the two remaining dims fits the desired headers
-                    for dim_index, dim_length in enumerate(training_tensor_flat.shape):
-                        if dim_length == len(column_names[index]):
+                    #training_tensor_flat = torch.flatten(dt_tensor, len(dt_tensor.shape) - 2, len(dt_tensor.shape) - 1) # remove last dimension    
+                    training_tensor_flat = torch.flatten(dt_tensor, 0, len(dt_tensor.shape) - 2) if len(dt_tensor.shape) > 2 else dt_tensor # remove first dimension(s) until tensor is 2D
+
+                    # try deducting desired 2D target shape by given headers 
+                    used_column_axis = None
+                    used_column_header = None
+                    if named_tensors > index: 
+                        headers_fit = False
+                        # TODO (optional): Make more dynamic by looking for the right dimension before reshaping. Dimension with correct length should exist from beginning.  
+                        # see if one of the two remaining dims fits the desired headers
+                        for dim_index, dim_length in enumerate(training_tensor_flat.shape):
+                            if dim_length == len(column_names[index]):
+                                headers_fit = True
+                                used_column_header = column_names[index]
+                                used_column_axis = 1 - dim_index
+                        
+                        # if it doesn't fit yet, try to flatten further
+                        if headers_fit == False and len(column_names[index]) == 1:        
+                            training_tensor_flat = torch.flatten(training_tensor_flat)
                             headers_fit = True
                             used_column_header = column_names[index]
-                            used_column_axis = 1 - dim_index
+                            used_column_axis = 0
+
+                        if headers_fit == False:
+                            self.logger.info("The data provided by the data procurer could not be shaped to match the provided headers for the data. CSV file will be created without headers.")
+
+                    training_np = training_tensor_flat.numpy()
+                    training_df = pd.DataFrame(training_np)
+                    if used_column_header is not None:
+                        # TODO: test if transpose works
+                        if used_column_axis == 1: 
+                            training_df.reset_index(inplace=True)
+                            training_df = training_df.transpose()
+                        training_df.columns = used_column_header
                     
-                    # if it doesn't fit yet, try to flatten further
-                    if headers_fit == False and len(column_names[index]) == 1:        
-                        training_tensor_flat = torch.flatten(training_tensor_flat)
-                        headers_fit = True
-                        used_column_header = column_names[index]
-                        used_column_axis = 0
+                    full_training_csv_text_data += training_df.to_csv(index=False, line_terminator="\n") + "\n" + "\n" + "\n"
 
-                    if headers_fit == False:
-                        self.logger.info("The data provided by the data procurer could not be shaped to match the provided headers for the data. CSV file will be created without headers.")
-
-                training_np = training_tensor_flat.numpy()
-                training_df = pd.DataFrame(training_np)
-                if used_column_header is not None:
-                    # TODO: test if transpose works
-                    if used_column_axis == 1: 
-                        training_df.reset_index(inplace=True)
-                        training_df = training_df.transpose()
-                    training_df.columns = used_column_header
-                
-                full_training_csv_text_data += training_df.to_csv(index=False, line_terminator="\n") + "\n" + "\n" + "\n"
-
-                tensor_type_name = "input" + str(index) if (index + 1) < len(self.datasets[0 if dataset_type == "training" else 1].tensors) else "label"
-                full_file_path = self.get_full_file_path(self.generate_full_filename(self.base_filename, False, False, dataset_type == "training", append_additionally=tensor_type_name), is_storage=False)
-                self.save_to_file(full_file_path, full_training_csv_text_data)
+                    tensor_type_name = f"set{user_index}_"
+                    tensor_type_name += "input" + str(index) if (index + 1) < len(i_user_dataset[0 if dataset_type == "training" else 1].tensors) else "label"
+                    
+                    full_file_path = self.get_full_file_path(self.generate_full_filename(self.base_filename, False, False, dataset_type == "training", append_additionally=tensor_type_name), is_storage=False)
+                    self.save_to_file(full_file_path, full_training_csv_text_data)
 
 
         return True
@@ -355,10 +420,12 @@ class data_procurer:
         raise NotImplementedError("The specified data procurer does not implement the neccessary function '_load'.")
     
     """
-    This function must be implemented by every data_procurer sub-class. It must process the given string data and return two PyTorch DataLoaders for training and validation. 
-    The last tensor in every DataLoader is presumed to be the target output. Pass a Tensor filled with NaN values if there are no labels available.
+    This function must be implemented by every data_procurer sub-class. It must process the given string data and return at least two PyTorch TensorDataSets for training and validation. 
+    The last tensor in every TensorDataSets is presumed to be the target output. Pass a Tensor filled with NaN values if there are no labels available.
     All previous tensors are presumed to be the input data for the model. Up to three inputs are usable.
+    The first among the input tensors is presumed to be a future unknown time series. If a shift parameter is given when loading the data, the data procurer will automatically shift this tensor.
     If the data_procurer only provides data for predictions, the validation DataSet is not used and may be any value.
+    If one does not want to provide validation data in general, the validation set may be replace with None.
     """
     def _process(self): 
         raise NotImplementedError("The specified data procurer does not implement the neccessary function '_process'.")

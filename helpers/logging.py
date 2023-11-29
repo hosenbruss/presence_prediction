@@ -1,6 +1,7 @@
 import os
 import math
 import numpy as np
+import matplotlib
 import matplotlib.pyplot as plt
 import pytorch_lightning as pl
 
@@ -22,7 +23,7 @@ Additionally offers methods for manually logging experiment-based text to the re
 class logger(Callback):
 
     use_style = True
-    image_name = "visual_metrics.png"
+    image_name = "visual_metrics{name_addition}.png"
     text_name = "text_log.txt"
     version_overview_name = "version_metrics.csv"
     base_results_path = "training_results"
@@ -46,6 +47,7 @@ class logger(Callback):
         self.live_show_graph = False
         self.live_save_graph = False
         self.horizontal_grid_steps = None
+        self.user_number = None
         self.starting_epoch = 0
     
     def critical(self, text):
@@ -72,10 +74,11 @@ class logger(Callback):
         if self.current_plot_figure != None: raise NotImplemented("Only one graph at a time supported for now. ")
 
         if not plt.isinteractive: plt.ion()
+        matplotlib.use('TkAgg')
 
         # calculate step size for horizontal grid lines
-        max_points = max_epochs - self.starting_epoch
-        self.horizontal_grid_steps = round(max_points/float(15))
+        max_points = max_epochs
+        self.horizontal_grid_steps = round(max_points/float(20))
         if self.horizontal_grid_steps < 2: self.horizontal_grid_steps = 2
         for additive in range(10):
             if max_points % (self.horizontal_grid_steps + additive) == 0: 
@@ -86,7 +89,7 @@ class logger(Callback):
         plt.rcParams["axes.prop_cycle"] = cycler('color', ["#FFFFFF", "#D9ECF2", "#FFDEAD", "#FFC0B4", "#86b7cf", "#90A180", "#C9B0E7"])
         self.current_plot_figure = plt.figure(figsize=(14, 6))
         self.current_plot_dataloader = data_loader
-        self.current_plot_ax = self.current_plot_figure.add_subplot(111, autoscale_on=True, ylim=(-0.05,1.05), xlim=(self.starting_epoch-1, max_epochs))
+        self.current_plot_ax = self.current_plot_figure.add_subplot(111, autoscale_on=True, ylim=(-0.05,1.05), xlim=(self.starting_epoch-1, self.starting_epoch + max_epochs))
         self.current_plot_ax.xaxis.set_major_locator(plt.MultipleLocator(self.horizontal_grid_steps))
         self.current_plot_ax.set_xlabel("Epochs")
         self.current_plot_ax.set_ylabel("Loss")
@@ -104,10 +107,11 @@ class logger(Callback):
         if self.mode < logger_mode.FULL: return
         if self.current_plot_figure == None: raise ModuleNotFoundError("Can not save figure before creating it.")
 
-        self.current_plot_figure.savefig(self.logging_directory + os.path.sep + self.image_name)
+        additional_filename = "_user" + str(self.user_number) if self.user_number != None else ""
+        self.current_plot_figure.savefig(self.logging_directory + os.path.sep + self.image_name.format(name_addition = "_user" + additional_filename))
     
     def show_graph_permanently(self):
-        if self.live_show_graph: plt.pause(10000000)
+        if self.live_show_graph: plt.pause(100000)
 
     def _update_graph(self, lightning_model):
         if not lightning_model or not lightning_model.visual_metrics: return
@@ -166,7 +170,7 @@ class logger(Callback):
                     text_offset = (-8,-2)
 
                     used_desc = "Error"
-                self.current_annotations.append(self.current_plot_ax.annotate(used_desc, (index - 1, used_data_point), fontsize=7, xytext=text_offset, textcoords="offset points"))
+                self.current_annotations.append(self.current_plot_ax.annotate(used_desc, (index + self.starting_epoch - 1, used_data_point), fontsize=7, xytext=text_offset, textcoords="offset points"))
                 
 
         if last_metric_count != len(self.current_plot_lines): self.current_plot_figure.legend()
@@ -418,10 +422,11 @@ class logger(Callback):
         last_val_loss = self.get_metric_averages(lightning_model, "Validation loss")
         last_val_loss = round(last_val_loss[-1], 15) if len(last_val_loss) > 1 else None
         self.info(f" Epoch {cur_epoch} ended --- Training loss: {last_train_loss} --- Validation loss: {last_val_loss} ")
+
+    def on_train_batch_end(self, lightning_trainer, lightning_model, outputs, batch, batch_idx):
+        plt.pause(0.01)
+
     
-
-
-
 
 
 class logger_mode(Enum):

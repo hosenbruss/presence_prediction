@@ -26,10 +26,12 @@ class LSTM_V1(pl.LightningModule):
         self.save_hyperparameters() #untested
 
 
-    def forward(self, x, x_add):
+    def forward(self, x, x_add=None):
+        if x_add == None: 
+            x, x_add, label = x
         return self.lstm(x, x_add)
 
-    def training_step(self, batch, batch_idx):
+    def training_step(self, batch, batch_idx=None, dataloader_idx=None):
         x, x_add, target = batch
         pred = self(x, x_add)
 
@@ -63,7 +65,7 @@ class LSTM_V1(pl.LightningModule):
         optimizer = torch.optim.Adam(self.parameters())
         return optimizer
 
-    def validation_step(self, batch, batch_idx):
+    def validation_step(self, batch, batch_idx=None, dataloader_idx=None):
         x, x_add, target = batch
         pred = self(x, x_add)
 
@@ -80,7 +82,7 @@ class LSTM_V1(pl.LightningModule):
         filtered_numpy_target = filtered_target.detach().cpu().numpy()
         filtered_numpy_binary_pred = filtered_binary_pred.detach().cpu().numpy()
 
-        precision = precision_score(filtered_numpy_target, filtered_numpy_binary_pred)
+        precision = precision_score(filtered_numpy_target, filtered_numpy_binary_pred, zero_division=0)
         accuracy = accuracy_score(filtered_numpy_target, filtered_numpy_binary_pred)
         
         self.log('val_loss', loss.item())
