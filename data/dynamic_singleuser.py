@@ -40,7 +40,7 @@ class dynamic_singleuser(data_procurer):
         self.logger.info(f"Procuring data for given latest date: {prediction_end_date}.")
 
         # process data
-        training_data, validation_data = data_processing_util.process_user(home_coordinate, user_data, min_date=None, max_date=prediction_end_date, validation_split_position=kwargs.get("split", None))
+        training_data, validation_data = data_processing_util.process_user(home_coordinate, user_data, min_date=None, max_date=prediction_end_date, validation_split_percentage=kwargs.get("split", None))
         return training_data, validation_data
     
     

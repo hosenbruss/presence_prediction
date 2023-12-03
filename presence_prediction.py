@@ -263,7 +263,11 @@ class presence_prediction:
 
         results = torch.concat(prediction_trainer.predict(self.model, dataloaders=prediction_dataLoader)) #, ckpt_path=self.full_ckpt_path))
         if results.size(1) != 52:
+            self.logger.info(f"Changing view on data to list results.")
             results = results.view(-1, 52)
+        if 1 in results.shape[1:]:
+            self.logger.info(f"Squeezing data to list results.")
+            results = results.squeeze(list(range(1, len(results.shape)))) # squeeze, but ignore batch dimension (in case day count is one)
 
         # optionally print results to console and evaluate
         if print_data:
@@ -275,7 +279,7 @@ class presence_prediction:
             has_labels = False
             if label_tensor is not None and len(label_tensor) > 0: 
                 if results.shape != label_tensor.shape:
-                    self.logger.info("Model results do not match provided label data. Results can not be verified.")
+                    self.logger.info(f"Model results do not match provided label data. Results can not be verified. Result shape: {results.shape}, {label_tensor.shape}")
                 elif len(label_tensor[~label_tensor.isnan()]) == 0:
                     self.logger.info("No Label Data has been provided, so results can not be verified.")
                 else:
@@ -443,13 +447,10 @@ def main():
         processed_args["train"] = True
         processed_args["predict"] = False
     if processed_args["predict"]:
-        if not["parameters"]:
+        if not processed_args["version"]:
             print("Since a trained model is needed to perform a prediction, the 'parameters' argument is mandatory but has been omitted. Canceling execution.")
             return
-        if not["household"]:
-            print("Since a prediction is performed for a specific household, the 'household' argument is mandatory but has been omitted. Canceling execution.")
-            return
-        if not["datetime"]:
+        if not processed_args["date"]:
             print("Since a prediction is performed for a specific time, the 'time' argument is mandatory but has been omitted. Canceling execution.")
             return
         
