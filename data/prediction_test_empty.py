@@ -52,7 +52,7 @@ class prediction_test_empty(dp):
 
         prediction_input = TensorDataset(position_data, time_data, label_data) 
         
-        return prediction_input, None
+        return [prediction_input, None]
     
     def _set_data_headers(self):
         data_headers = [

@@ -9,11 +9,14 @@ from pytorch_lightning.callbacks import Callback
 from cycler import cycler
 from enum import Enum
 
+from .profiling.time_profiling import TimeProfiler
+
 """
 Adds automatic logging based on the lightning models callbacks, if given to the lightning trainer. 
 - Automatically adds text logs for some metrics
 - Automatically writes the experiments last metrics to the overview file if they have been provided
 - Automatically updates graph if start_auto_graph() was called
+- Automatically uses TimeProfiler if set up
 
 Additionally offers methods for manually logging experiment-based text to the relevant experiment directory with some automatic formatting.
 - info() for general information
@@ -29,7 +32,7 @@ class logger(Callback):
     base_results_path = "training_results"
     default_metrics = ["Training loss", "Training precision", "Training accuracy", "Validation loss", "Validation precision", "Validation accuracy"]
 
-    def __init__(self, mode, logging_directory=None, experiment_version=None):
+    def __init__(self, mode, logging_directory=None, experiment_version=None, use_time_profiler=False):
         self.logging_directory = logging_directory
         self.current_experiment_version = experiment_version
         self.mode = logger_mode[mode.upper()] if isinstance(mode, str) else mode
@@ -49,6 +52,9 @@ class logger(Callback):
         self.horizontal_grid_steps = None
         self.user_number = None
         self.starting_epoch = 0
+        self.use_time_profiler = use_time_profiler
+
+        TimeProfiler.active = use_time_profiler
     
     def critical(self, text):
         if self.mode <= logger_mode.NONE: return
@@ -423,8 +429,18 @@ class logger(Callback):
         last_val_loss = round(last_val_loss[-1], 15) if len(last_val_loss) > 1 else None
         self.info(f" Epoch {cur_epoch} ended --- Training loss: {last_train_loss} --- Validation loss: {last_val_loss} ")
 
+        if self.use_time_profiler:
+            self.info(f"Timings:")
+            time_results = TimeProfiler.get_averages()
+            for section in time_results:
+                self.info(f"{(section['section_name'] + ':'):<40} {section['duration'] * 1000} ms average, {section['measurement_count']} records.")
+            if TimeProfiler.max_measurements == -1:
+                TimeProfiler.clear() # clear all measurements between epochs unless profiler deletes automatically
+
+
     def on_train_batch_end(self, lightning_trainer, lightning_model, outputs, batch, batch_idx):
-        plt.pause(0.01)
+        #plt.pause(0.01)
+        return
 
     
 

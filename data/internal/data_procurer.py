@@ -3,6 +3,7 @@ import torch
 from datetime import datetime
 from sys import getsizeof
 from os import path, listdir
+from torch.utils.data import TensorDataset
 
 import pandas as pd
 import numpy as np
@@ -123,14 +124,15 @@ class data_procurer:
         processed_data_sets = self._process(self.raw_data, **kwargs)
 
         shifted_data_sets = []
-        # assume data procurer subclass returned only one set of training and validation data
-        if type(processed_data_sets) is tuple and len(processed_data_sets) == 2:
+        # check if data procurer subclass returned data in the correct format
+        if type(processed_data_sets) == list and len(processed_data_sets) == 2 and isinstance(processed_data_sets[0], TensorDataset) and isinstance(processed_data_sets[1], type(None)):
+            # data procurer returned list[TensorDataset, TensorDataset]
             shifted_data_sets.append(processed_data_sets)
-        # assume data procurer subclass returned a list of sets of training and validation data
-        elif type(processed_data_sets) == list and type(processed_data_sets[0]) == tuple:
+        elif type(processed_data_sets) == list and all(len(innerList) == 2 and isinstance(innerList, list) and isinstance(innerList[0], TensorDataset) and isinstance(innerList[1], (TensorDataset, type(None))) for innerList in processed_data_sets):
+            # data procurer returned list[list[TensorDataset, TensorDataset]]
             shifted_data_sets = processed_data_sets
         else:
-            raise TypeError("The data procurer has returned invalid data and is likely not implemented correctly. A data procurer's data processing must return a single tuple or a list of tuples. These tuples must contain a data set for training and optionally for validation.")
+            raise TypeError("The data procurer has returned invalid data and is likely not implemented correctly. A data procurer's data processing must return a single list or a list of lists. These lists must contain a data set for training and optionally for validation.")
 
         # shift data
         shift = self.interpret_shift_string(shift)
@@ -257,7 +259,7 @@ class data_procurer:
             return split_filename[-2] # contains base name for auto generated file names
         else: return full_filename
         
-    def get_full_file_path(self, filename, is_storage=None):
+    def get_full_file_path(self, filename=None, is_storage=None):
         sub_directory = None
         if is_storage == True: sub_directory = self.storage_directory_name
         elif is_storage == False: sub_directory = self.readable_directory_name
@@ -416,27 +418,29 @@ class data_procurer:
     This data may automatically be stored and retrieved locally depending on the data procurers arguments.
     If the string is in JSON format, an additional CSV-file may be created for manual inspection upon every new live procurement depending on the data procurers arguments.
     """
-    def _load(self): 
+    def _load(self) -> str: 
         raise NotImplementedError("The specified data procurer does not implement the neccessary function '_load'.")
     
     """
-    This function must be implemented by every data_procurer sub-class. It must process the given string data and return at least two PyTorch TensorDataSets for training and validation. 
+    This function must be implemented by every data_procurer sub-class. It must process the given string data. 
+    The training and validation data must each be given as TensorDatasets. They must be returned as a list containing both elements.
+    Optionally, that list may be contained in another list to utilize multiple datasets that will be used sequentially for training within one epoch.
+
     The last tensor in every TensorDataSets is presumed to be the target output. Pass a Tensor filled with NaN values if there are no labels available.
     All previous tensors are presumed to be the input data for the model. Up to three inputs are usable.
     The first among the input tensors is presumed to be a future unknown time series. If a shift parameter is given when loading the data, the data procurer will automatically shift this tensor.
-    If the data_procurer only provides data for predictions, the validation DataSet is not used and may be any value.
-    If one does not want to provide validation data in general, the validation set may be replace with None.
+    If the data_procurer only provides data for predictions, the validation DataSet is not used.
+    If one does not want to provide validation data in general, the validation set may be replaced with None.
     """
-    def _process(self): 
+    def _process(self) -> list[list[TensorDataset, TensorDataset]]: 
         raise NotImplementedError("The specified data procurer does not implement the neccessary function '_process'.")
     
     """
-    This function may optionally be implemented to describe the data contained in the final DataLoaders. 
+    This function may optionally be implemented to describe the data contained in the DataSets provided by '_process()'. 
     It is exclusively used to create .CSV files for human readability. 
     Column headers for the CSV file as well as the desired 2D shape of the data is deducted from the functions return values. 
-    If the headers do not fit any dimensions of the DataSet Tensors, 
     """
-    def _set_data_headers(self):
+    def _set_data_headers(self) -> list[list[str]]:
         return None
     
     

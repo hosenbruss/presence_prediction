@@ -18,13 +18,13 @@ from .crawler.interest_point.load_ip_data import get_ip_frame
 class artificial_data_util:
 
     """
-    Processes a given users data in JSON format. Expects at least the users home coordinates as a JSON key-value-pair and the users relative locations in JSON list of key-value-pairs. Returns a training set and optionally a validation set of processed data.
+    Generates data for an artifial user. A user with the same ID and the same settings will always generate the same results.
     """
     @staticmethod
     def generate_user(user_id, start_date, start_time, end_date, end_time, timeslots_per_day, used_weekdays, max_regular_absences, max_home_timeslots, irregular_absences, generate_readable_fields) -> tuple:
         time_range = pd.date_range(start=str(start_date) + " " + str(start_time) , end=str(end_date) + " " + str(end_time), freq='15T', inclusive="both")
 
-        i_dataframe = pd.DataFrame({'timestamp': time_range, "coordinate": float('NaN'), "lat": float('NaN'), "long": float('NaN'), "distance": float('NaN')})
+        i_dataframe = pd.DataFrame({'timestamp': time_range, "coordinate": float('NaN'), "lat": float('NaN'), "long": float('NaN'), "distance": float('NaN'), "copy": None})
         i_dataframe.sort_values(by='timestamp', inplace=True)
         i_dataframe.reset_index(drop=True, inplace=True)       
 
@@ -49,13 +49,16 @@ class artificial_data_util:
         i_user_home = [i_user_lat, i_user_long]
 
         # generate weekly movement patterns
+        i_average_presence_duration = 0
         random.seed(user_id)
         i_external_locations_count = random.randint(2, max_regular_absences)
         i_external_location_timespans = int(((len(used_weekdays) * timeslots_per_day))/i_external_locations_count)
 
+        last_set_time = None
         for week_index in range(week_count):
             week_start = week_index * len(used_weekdays) * timeslots_per_day
-            last_set_time = None
+
+            i_average_presence_duration = 0
             for external_location_index in range(i_external_locations_count):
                 location_seed = user_id + (1/(external_location_index + 1))
                 external_location_time = week_start + (external_location_index * i_external_location_timespans)
@@ -76,11 +79,15 @@ class artificial_data_util:
                 # make user return home in the middle of the absence time span
                 i_dataframe.iloc[return_time - int(home_timeslots/2) : return_time + int(home_timeslots/2), i_dataframe.columns.get_loc("lat")] = i_user_lat
                 i_dataframe.iloc[return_time - int(home_timeslots/2) : return_time + int(home_timeslots/2), i_dataframe.columns.get_loc("long")] = i_user_long
+                i_average_presence_duration += home_timeslots / i_external_locations_count
                 last_set_time = return_time + int(home_timeslots/2)
 
         # set last partial week by copying previous week
         copy_amount = len(i_dataframe.iloc[last_set_time:])
-        i_dataframe.iloc[last_set_time:] = i_dataframe.iloc[last_set_time - copy_amount:last_set_time]
+        week_timeslots = timeslots_per_day * len(used_weekdays)
+        i_dataframe.iloc[last_set_time:, i_dataframe.columns.get_loc("lat")] = i_dataframe.iloc[last_set_time - week_timeslots:last_set_time - week_timeslots + copy_amount, i_dataframe.columns.get_loc("lat")]
+        i_dataframe.iloc[last_set_time:, i_dataframe.columns.get_loc("long")] = i_dataframe.iloc[last_set_time - week_timeslots:last_set_time - week_timeslots + copy_amount, i_dataframe.columns.get_loc("long")]
+        i_dataframe.iloc[last_set_time:, i_dataframe.columns.get_loc("copy")] = "copied"
 
         # generate irregular absences
         i_irregular_absences_count = 0
@@ -118,7 +125,7 @@ class artificial_data_util:
         else:
             i_dataframe["distance"] = i_dataframe.apply(lambda row: int(math.sqrt(pow(row["lat"] - i_user_lat, 2) + pow(row["long"] - i_user_long, 2))), axis=1)
 
-        return i_user_home, i_dataframe, day_count, week_count, i_external_locations_count, i_irregular_absences_count
+        return i_user_home, i_dataframe, day_count, week_count, i_external_locations_count, i_irregular_absences_count, i_average_presence_duration
     
     
     @staticmethod

@@ -41,7 +41,7 @@ class dynamic_singleuser(data_procurer):
 
         # process data
         training_data, validation_data = data_processing_util.process_user(home_coordinate, user_data, min_date=None, max_date=prediction_end_date, validation_split_percentage=kwargs.get("split", None))
-        return training_data, validation_data
+        return [training_data, validation_data]
     
     
     def _set_data_headers(self):

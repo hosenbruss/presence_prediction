@@ -46,7 +46,7 @@ class artificial_singleuser(data_procurer):
         user_dataframes = []
 
         # generate data
-        i_user_home, i_user_data, i_day_count, i_week_count, i_external_locations_count, i_irregular_absences_count = artificial_data_util.generate_user(artifical_user_id, self.start_date, self.start_time, self.end_date, self.end_time, self.timeslots_per_day, self.used_weekdays, self.max_regular_absences, self.max_home_timeslots, self.irregular_absences, self.generate_readable_fields)
+        i_user_home, i_user_data, i_day_count, i_week_count, i_external_locations_count, i_irregular_absences_count, i_average_presence_duration = artificial_data_util.generate_user(artifical_user_id, self.start_date, self.start_time, self.end_date, self.end_time, self.timeslots_per_day, self.used_weekdays, self.max_regular_absences, self.max_home_timeslots, self.irregular_absences, self.generate_readable_fields)
 
         # save user
         user_homes.append(i_user_home)
@@ -57,6 +57,7 @@ class artificial_singleuser(data_procurer):
         self.logger.info(f" - Home address: {user_homes[0]}:")
         self.logger.info(f" - Generated timespan: {i_day_count} days/{i_week_count} weeks:")
         self.logger.info(f" - Weekly absences: {i_external_locations_count}:")
+        self.logger.info(f" - Average continous presence: {i_average_presence_duration} time slots")
         self.logger.info(f" - Irregular absences: {i_irregular_absences_count}:")
 
         
@@ -82,7 +83,7 @@ class artificial_singleuser(data_procurer):
 
         # process data
         training_data, validation_data = data_processing_util.process_user(home_coordinate, user_data, min_date=None, max_date=prediction_end_date, validation_split_percentage=kwargs.get("split", None))
-        return training_data, validation_data
+        return [training_data, validation_data]
     
     
     def _set_data_headers(self):

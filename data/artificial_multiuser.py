@@ -31,7 +31,7 @@ class artificial_multiuser(data_procurer):
             raise ValueError(f"Invalid parameters. User may not be able to be away that often while still being at home for {self.max_home_timeslots} time slots every time.")
 
         # log used settings
-        self.logger.headline("Generating artifical users.")
+        self.logger.headline("Generating artifical users")
         self.logger.info("Settings:")
         self.logger.info(f" - User count: {self.user_count}")
         self.logger.info(f" - Start date: {self.start_date}")
@@ -48,18 +48,19 @@ class artificial_multiuser(data_procurer):
         user_dataframes = []
         for user_index in range(self.user_count):
             # generate data
-            i_user_home, i_user_data, i_day_count, i_week_count, i_external_locations_count, i_irregular_absences_count = artificial_data_util.generate_user(user_index, self.start_date, self.start_time, self.end_date, self.end_time, self.timeslots_per_day, self.used_weekdays, self.max_regular_absences, self.max_home_timeslots, self.irregular_absences, self.generate_readable_fields)
+            i_user_home, i_user_data, i_day_count, i_week_count, i_external_locations_count, i_irregular_absences_count, i_average_presence_duration = artificial_data_util.generate_user(user_index, self.start_date, self.start_time, self.end_date, self.end_time, self.timeslots_per_day, self.used_weekdays, self.max_regular_absences, self.max_home_timeslots, self.irregular_absences, self.generate_readable_fields)
 
             # save user
             user_homes.append(i_user_home)
             user_dataframes.append(i_user_data)
 
             # log user stats
-            self.logger.info(f"Stats for artifical user {user_index}:", True)
-            self.logger.info(f" - Home address: {user_homes[user_index]}:")
-            self.logger.info(f" - Generated timespan: {i_day_count} days/{i_week_count} weeks:")
-            self.logger.info(f" - Weekly absences: {i_external_locations_count}:")
-            self.logger.info(f" - Irregular absences: {i_irregular_absences_count}:")
+            self.logger.info(f"Stats for artifical user {user_index}", True)
+            self.logger.info(f" - Home address: {user_homes[user_index]}")
+            self.logger.info(f" - Generated timespan: {i_day_count} days/{i_week_count} weeks")
+            self.logger.info(f" - Weekly absences: {i_external_locations_count}")
+            self.logger.info(f" - Average continous presence: {i_average_presence_duration} time slots")
+            self.logger.info(f" - Irregular absences: {i_irregular_absences_count}")
 
         
         # transform to string to imitate real raw format
@@ -68,7 +69,7 @@ class artificial_multiuser(data_procurer):
         return raw_data
 
     
-    def _process(self, loaded_raw_data, **kwargs) -> list[tuple[TensorDataset]]:
+    def _process(self, loaded_raw_data, **kwargs) -> list[list[TensorDataset]]:
         # load raw data from JSON string
         json_data = json.loads(loaded_raw_data)
         

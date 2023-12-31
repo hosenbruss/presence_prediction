@@ -16,4 +16,4 @@ class test_data(dp):
 
         training_data = TensorDataset(torch.rand(10, 4, 2), torch.rand(10, 4, 2), float_tensor_1) 
         validation_data = TensorDataset(torch.rand(3, 4, 2), torch.rand(3, 4, 2), float_tensor_2) 
-        return training_data, validation_data
+        return [training_data, validation_data]

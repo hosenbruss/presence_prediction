@@ -6,19 +6,26 @@ import torch
 import pandas as pd
 import pytorch_lightning as pl
 import numpy as np
+import math
+import itertools
+import inspect
+import numbers
 
 from datetime import date, timedelta
 from pytorch_lightning.loggers import CSVLogger
 from pytorch_lightning.callbacks import ModelCheckpoint 
 from pytorch_lightning.utilities.combined_loader import CombinedLoader
+from pytorch_lightning.tuner import Tuner
 from torch.utils.data import DataLoader, TensorDataset, ConcatDataset
 from sklearn.metrics import precision_score, accuracy_score
+from pytorch_lightning.callbacks import LearningRateMonitor
 
-import helpers.logging
+import helpers.logging 
 from data.internal.data_processing import data_processing_util
 
 
 class presence_prediction:
+    # command line arguments
     default_model_file = "LSTM_V1_longmem"          # python file within the 'models' directory, containing a lightning module.
     default_data_procurer_file = "dynamic_multiuser"# python file within the 'data' directory, containing a data_procurer.
     default_data_from_storage = False               # wether data should be retrieved from local storage if available.
@@ -29,14 +36,21 @@ class presence_prediction:
     default_worker_count = 0                        # defines how many threads are used for the data loaders.
     default_epochs = 12                             # defines for how many epochs the training should last.
     default_accelerator = "cpu"                     # defines which type of processor is used (GPU or CPU)
-    default_batch_size = 64
+    default_batch_size = 32                         
+    default_drop_last = True                        # make sure batches are of equal size by dropping the oldest data
+    default_multi_dataloader = False                # use multiple dataloaders. Is required to separate datasets from multiple users if 'drop last' is not enabled.
+    default_find_learning_rate = False              # attempt to dynamically find an optimal fixed learning rate.
 
+    # developer settings
     live_show_graph = True
     live_save_graph = True
+    plot_learning_rate = True
     test_mode = True
+    log_timings = False
+    deterministic = True
 
 
-    def __init__(self, model_file=None, data_procurer_file=None, data_shift=None, data_from_storage=None, data_to_storage=None, data_storage_filename=None, data_to_readable_file=None, batch_size=None, version=None, logging_mode=None, user=None, household=None, date=None, days=None, split=None, epochs=None, accelerator=None, workers=None):
+    def __init__(self, model_file=None, data_procurer_file=None, data_shift=None, data_from_storage=None, data_to_storage=None, data_storage_filename=None, data_to_readable_file=None, batch_size=None, drop_last=None, multi_dataloader=None, find_learning_rate=None, version=None, logging_mode=None, user=None, household=None, date=None, days=None, split=None, epochs=None, accelerator=None, workers=None):
         # prepare all params
         if data_from_storage == True and data_to_storage is None: 
             self.data_to_storage = False
@@ -58,18 +72,22 @@ class presence_prediction:
         self.workers = workers if workers is not None else self.default_worker_count
         self.accelerator = accelerator if accelerator is not None else self.default_accelerator
         self.batch_size = batch_size if batch_size is not None else self.default_batch_size
-        self.datasets = None
+        self.drop_last = drop_last if drop_last is not None else self.default_drop_last 
+        self.multi_dataloader = multi_dataloader if multi_dataloader is not None else self.default_multi_dataloader 
+        self.find_learning_rate = find_learning_rate if find_learning_rate is not None else self.default_find_learning_rate
         self.household = household
         self.date = date
         self.days = days
         self.user = user
         self.split = split
         self.version = version
+        self.datasets = None
+        
 
         data_processing_util.test_mode = self.test_mode
 
         # initialize logger
-        self.logger = helpers.logging.logger(self.logging_mode)
+        self.logger = helpers.logging.logger(self.logging_mode, use_time_profiler=self.log_timings)
 
         # set up checkpoints
         tl_checkpoint_callback = ModelCheckpoint(
@@ -91,12 +109,25 @@ class presence_prediction:
             mode='max'
         ) 
 
-        # initialize trainer (for logging)
+        # ensure reproducability of results
+        if self.deterministic == True: pl.seed_everything(2, workers=True)
+
+        # set up logging for LR
+        lr_monitor = LearningRateMonitor(logging_interval='step')
+
+        # initialize trainer (done early for logging and device selection)
         if not os.path.exists(self.log_base_directory): os.makedirs(self.log_base_directory)
-        self.trainer = pl.Trainer(max_epochs=self.epochs + 1, log_every_n_steps=1, accelerator=self.accelerator, devices="auto", default_root_dir=self.log_base_directory, callbacks=[tl_checkpoint_callback, ta_checkpoint_callback, tp_checkpoint_callback, self.logger], logger=CSVLogger(save_dir=self.log_base_directory), num_sanity_val_steps=-1)
+        self.trainer = pl.Trainer(enable_progress_bar=True, deterministic=self.deterministic, max_epochs=self.epochs + 1, log_every_n_steps=1, accelerator=self.accelerator, devices="auto", default_root_dir=self.log_base_directory, callbacks=[tl_checkpoint_callback, ta_checkpoint_callback, tp_checkpoint_callback, self.logger, lr_monitor], logger=CSVLogger(save_dir=self.log_base_directory), num_sanity_val_steps=-1)
         self.log_directory = self.trainer.logger.log_dir
         self.logger.set_experiment_info(self.log_directory, self.trainer.logger.version, self.model_file, self.data_procurer_file, self.data_from_storage)
-
+        
+        # determine used accelerator
+        self.used_accelerator = str(type(self.trainer.accelerator).__name__)
+        if "cuda" in self.used_accelerator.lower():
+            self.used_precision = "medium"
+        else:
+            self.used_precision = "highest"
+        torch.set_float32_matmul_precision(self.used_precision) # torch recommends this
 
         # log all given information
         self.logger.headline("Initializing new presence prediction")
@@ -109,13 +140,18 @@ class presence_prediction:
         self.logger.info(f"Split parameter for data procurement: '{self.split}'" + (" was given. " if split is not None else " was used by default."))
         self.logger.info(f"Household ID: '{self.household}'" + (" was given. " if household is not None else " was used by default."))
         self.logger.info(f"Batch size: '{self.batch_size}'" + (" was given. " if batch_size is not None else " was used by default."))
+        self.logger.info(f"Drop last batch if incomplete: '{self.drop_last}'" + (" was given. " if drop_last is not None else " was used by default."))
+        self.logger.info(f"Use multiple DataLoaders: '{self.multi_dataloader}'" + (" was given. " if multi_dataloader is not None else " was used by default."))
         self.logger.info(f"Gathering data locally: '{self.data_from_storage}'" + (" was given. " if data_from_storage is not None else " was used by default."))
         self.logger.info(f"Storing data locally: '{self.data_to_storage}'" + (" was given. " if data_to_storage is not None else " was used by default."))
         self.logger.info(f"Local data storage file: '{self.data_storage_file}'" + (" was given. " if data_storage_filename is not None else " was used by default."))
         self.logger.info(f"Storing data in readable format: '{self.data_to_readable_file}'" + (" was given. " if data_to_readable_file is not None else " was used by default."))
         self.logger.info(f"Logging mode: '{self.logging_mode}'" + (" was given. " if logging_mode is not None else " was used by default."))
         self.logger.info(f"Amount of workers for DL: '{self.default_worker_count}'" + (" was given. " if workers is not None else " was used by default."))
-        self.logger.info(f"Used accelerator: '{self.accelerator}'" + (" was given. " if accelerator is not None else " was used by default."))
+        self.logger.info(f"Given accelerator: '{self.accelerator}'" + (" was given. " if accelerator is not None else " was used by default."))
+        self.logger.info(f"Used accelerator: '{self.used_accelerator}'" + (" determined automatically."))
+        self.logger.info(f"Used precision: '{self.used_precision}'" + (" was determined based on the used accelerator. The setting 'medium' is recommended for CUDA-based accelerators."))
+        self.logger.info(f"Find learning rate dynamically: '{self.find_learning_rate}'" + (" was given. " if find_learning_rate is not None else " was used by default."))
         self.logger.info(f"Number of epochs for training: '{self.epochs}'" + (" was given. " if epochs is not None else " was used by default."))
         self.logger.info(f"Version: '{self.version}'" + (" was given. " if version is not None else " was given, starting with fresh model."))
 
@@ -172,22 +208,54 @@ class presence_prediction:
         else:
             self.logger.info("No trained version of the model was given.")
 
+        # ignore known warnings
         warnings.filterwarnings("ignore", ".*does not have many workers.*")
         warnings.filterwarnings("ignore", ".*Experiment logs directory.*")
-        
+        warnings.filterwarnings("ignore", ".*You defined a `validation_step` but have no `val_dataloader`.*")
         
 
     def train(self):
         self.logger.headline("Starting Training")
         self.logger.info(f"Storing results in version {self.trainer.logger.version}.")
         self.logger.info(f"Training on {len(self.datasets)} users.")
+        self.logger.info(f"Potentially dropping oldest samples: {str(self.drop_last)}")
+        self.logger.info(f"Using multiple DataLoaders: {self.multi_dataloader}")
+
+        # sanity check for data settings
+        if self.multi_dataloader == True and self.default_drop_last == True:
+            self.logger.info("Using multiple DataLoaders and dropping data when the amount of data is not divisable by the batch size. Using both of these options together is redundant.")
+        elif self.multi_dataloader == False and self.drop_last == False:
+            self.logger.critical("Warning: Multi Dataloaders are disabled and incomplete batches will not be dropped. This will lead to intermixed datasets if multiple datasets are provided. This should not be used for multi-user training.")
+
 
         train_datasets = []
         val_datasets = []
 
+        train_dataloaders = []
+        val_dataloaders = []
+
+        train_batch_count = 0
+        val_batch_count = 0
+
+        train_average_dataset_metrics = dict()
+        val_average_dataset_metrics = dict()
+
+        # prepare data to be passed to the model appropriately
         for user_index in range(len(self.datasets)):
             for dataset_type in range(len(self.datasets[user_index])):
                 if self.datasets[user_index][dataset_type] == None: continue
+
+                # remove oldest samples to ensure batches all have equal size
+                extra_samples = len(self.datasets[user_index][dataset_type]) % self.batch_size
+                new_len = None
+                if self.drop_last == True: 
+                    if extra_samples > 0: 
+                        self.datasets[user_index][dataset_type].tensors = tuple(subtensor[extra_samples:] for subtensor in self.datasets[user_index][dataset_type].tensors)
+                        new_len = len(self.datasets[user_index][dataset_type])
+                        
+                if new_len == 0:   
+                    self.logger.info(f"{set_name} set for user {user_index} has been dropped completely as it had an insufficient amount of samples.", True) 
+                    continue
 
                 # output training data stats
                 dataset_metrics = data_processing_util.generate_dataset_metrics(self.datasets[user_index][dataset_type])
@@ -197,23 +265,115 @@ class presence_prediction:
                 self.logger.info(f"- {dataset_metrics['samples']} samples with batch size of {self.batch_size}.") 
                 self.logger.info(f"- {round((dataset_metrics['labeled_count']/dataset_metrics['total_label_fields_count']) * 100)}% of all data is labeled with {dataset_metrics['labeled_count']} labels.")
                 self.logger.info(f"- {round((dataset_metrics['positive_count']/dataset_metrics['labeled_count']) * 100)}% of labeled data has label 1.")
+                self.logger.info(f"- {extra_samples} extra samples {'have been dropped' if self.drop_last else 'make up an irregularily sized batch'} as the sample count is not divisible by batch size.")
 
-                if dataset_type == 0: train_datasets.append(self.datasets[user_index][dataset_type])
-                elif dataset_type == 1: val_datasets.append(self.datasets[user_index][dataset_type])
+                dataset_batch_count = math.ceil(len(self.datasets[user_index][dataset_type])/self.batch_size)
+
+                if dataset_type == 0: 
+                    train_batch_count += dataset_batch_count
+                    train_datasets.append(self.datasets[user_index][dataset_type])
+                    if self.multi_dataloader == True: train_dataloaders.append(DataLoader(self.datasets[user_index][dataset_type], batch_size=self.batch_size, shuffle=False, num_workers=self.workers))
+            
+                    for metric in dataset_metrics: 
+                        if isinstance(dataset_metrics[metric], numbers.Number): train_average_dataset_metrics[metric] = (dataset_metrics[metric] * dataset_batch_count) + train_average_dataset_metrics.get(metric, 0)
+                elif dataset_type == 1: 
+                    val_batch_count += dataset_batch_count
+                    val_datasets.append(self.datasets[user_index][dataset_type])
+                    if self.multi_dataloader == True: val_dataloaders.append(DataLoader(self.datasets[user_index][dataset_type], batch_size=self.batch_size, shuffle=False, num_workers=self.workers))
+
+                    for metric in dataset_metrics: 
+                        if isinstance(dataset_metrics[metric], numbers.Number): val_average_dataset_metrics[metric] = (dataset_metrics[metric] * dataset_batch_count) + val_average_dataset_metrics.get(metric, 0)
 
             if len(self.datasets[user_index]) < 2 or self.datasets[user_index][1] == None: self.logger.info(f"No validation data set has been provided for user {user_index}.") 
 
+        # get dataset metric averages across all users
+        for metric in train_average_dataset_metrics:
+            train_average_dataset_metrics[metric] = train_average_dataset_metrics[metric] / train_batch_count
+        for metric in val_average_dataset_metrics:
+            val_average_dataset_metrics[metric] = val_average_dataset_metrics[metric] / val_batch_count
 
-        self.train_dataloader = DataLoader(ConcatDataset(train_datasets), batch_size=self.batch_size, shuffle=False, num_workers=self.workers)
-        self.val_dataloader = None
-        if len(val_datasets) > 0: self.val_dataloader = DataLoader(ConcatDataset(val_datasets), batch_size=self.batch_size, shuffle=False, num_workers=self.workers)
+        self.logger.info(f"Average training set metrics across all users:", True) 
+        self.logger.info(f"- {train_average_dataset_metrics['samples']} samples per user with batch size of {self.batch_size}.") 
+        self.logger.info(f"- {round((train_average_dataset_metrics['labeled_count']/train_average_dataset_metrics['total_label_fields_count']) * 100)}% of all data is labeled with {train_average_dataset_metrics['labeled_count']} labels.")
+        self.logger.info(f"- {round((train_average_dataset_metrics['positive_count']/train_average_dataset_metrics['labeled_count']) * 100)}% of labeled data has label 1.")
+
+        if len(val_datasets) > 0:
+            self.logger.info(f"Average validation set metrics across all users:", True) 
+            self.logger.info(f"- {val_average_dataset_metrics['samples']} samples per user with batch size of {self.batch_size}.") 
+            self.logger.info(f"- {round((val_average_dataset_metrics['labeled_count']/val_average_dataset_metrics['total_label_fields_count']) * 100)}% of all data is labeled with {val_average_dataset_metrics['labeled_count']} labels.")
+            self.logger.info(f"- {round((val_average_dataset_metrics['positive_count']/val_average_dataset_metrics['labeled_count']) * 100)}% of labeled data has label 1.")
+
+        # create data loaders
+        if self.multi_dataloader == True:
+            train_dataloaders.append([0])  # workaround for lightning. Creates a placeholder element in the infinite iteration cycle of dataloaders since lightning apparently iterates an additional time at the end of every epoch. Only seems to apply to the training loop.
+            self.train_dataloader = itertools.cycle(itertools.chain(*train_dataloaders)) # this workaround is required until lightning implements support for sequential loading within CombinedDataLoaders
+            self.val_dataloader = None
+            if len(val_datasets) > 0: self.val_dataloader = itertools.cycle(itertools.chain(*val_dataloaders)) 
+        else:
+            self.train_dataloader = DataLoader(ConcatDataset(train_datasets), batch_size=self.batch_size, shuffle=False, num_workers=self.workers)
+            self.val_dataloader = None
+            if len(val_datasets) > 0: self.val_dataloader = DataLoader(ConcatDataset(val_datasets), batch_size=self.batch_size, shuffle=False, num_workers=self.workers)
+
+        # Configure trainer to handle correct amount of batches per epoch. Every unique batch should be handled once per epoch.
+        if self.multi_dataloader == True: 
+            if val_batch_count == 1 or train_batch_count == 1: raise ValueError("Having only exactly one batch is not supported by Lightning when using multiple DataLoaders.")
+            self.trainer.limit_train_batches = train_batch_count
+            if val_batch_count > 0: self.trainer.limit_val_batches = val_batch_count
+
+        self.model.training_batches_per_epoch_external = train_batch_count
+        self.logger.info(f"Training on {train_batch_count} unique batches per epoch.", True)
+        self.logger.info(f"Validating on {val_batch_count} unique batches per epoch.")
+
+        # find appropriate learning rate dynamically
+        if self.find_learning_rate:
+            self.logger.info("Trying to find learning rate dynamically.")
+            if "fixed_learning_rate" not in inspect.signature(self.model.__init__).parameters:
+                self.logger.info("Model does not support dynamic initialization of learning rate.")
+            else:
+                tuner = Tuner(self.trainer)
+                lr_finder = tuner.lr_find(self.model, train_dataloaders=self.train_dataloader, mode="exponential", num_training=500, attr_name="fixed_learning_rate")
+
+                if self.plot_learning_rate:
+                    fig = lr_finder.plot(suggest=True)
+                    fig.show()
+
+                new_lr = lr_finder.suggestion()
+                self.logger.info(f"Using estimated optimal learning rate: {new_lr}.")
+                self.model.hparams.lr = new_lr
+                self.model.learning_rate = new_lr
+
+                # reset visual metrics generated by lr_finder
+                if hasattr(self.model, 'visual_metrics'):
+                    for metric_key_a in self.model.visual_metrics: self.model.visual_metrics[metric_key_a] = []
+                    for metric_key_b in self.logger.extra_sanity_data: self.logger.extra_sanity_data[metric_key_b] = []
+
+        # automatically set pos_weights based on distribution of labels. This may speed up training significantly and may also improve final convergence in some cases.
+        if hasattr(self.model, 'adjust_pos_weights') and callable(self.model.adjust_pos_weights):
+            pos_fraction = train_average_dataset_metrics['positive_count']/train_average_dataset_metrics['labeled_count']
+            neg_fraction = 1 - pos_fraction
+            imbalance_ratio = abs((neg_fraction - 0.5) / 0.5)
+
+            # this is a heuristic based on various test cases. More tests with different data may reveal more consise approaches.
+            # ensures that stronger imbalances are not fully compensated, as that may cause a too unstable loss. Small imbalances are compensated almost completely.
+            # alternative viable approach might be to ensure that the label that has less representation is ensured to be be exactly at 0.33 representation after compensation.
+            if neg_fraction >= pos_fraction: pos_weights = (neg_fraction/pos_fraction) * (1 - imbalance_ratio**2)
+            if neg_fraction <= pos_fraction: pos_weights = (neg_fraction/pos_fraction) / (1 - imbalance_ratio**2)
+            pos_weights = int(pos_weights * 100) / 100 # round down to 2 decimals by truncating
+                                     
+            self.model.adjust_pos_weights(pos_weights)
+            self.logger.info(f"Weights for positive predictions have automatically been set to {pos_weights}.")
+        else:
+            hard_pos_weights = getattr(self.model, 'pos_weight', "Unkown")
+            self.logger.info(f"Model does not support dynamic adjustment of label weights. Used weights: {hard_pos_weights}. Calculated weights: {pos_weights}.")
+
 
         # start visual logging
         self.logger.start_auto_graph(self.model, self.epochs, None, self.live_show_graph, self.live_save_graph)
 
         # fit model
-        self.trainer.fit(self.model, self.train_dataloader, self.val_dataloader)
+        self.trainer.fit(self.model, train_dataloaders=self.train_dataloader, val_dataloaders=self.val_dataloader)
 
+        # save training results in pure torch format
         torch.save(self.model.state_dict(), os.path.join(self.log_directory, "checkpoints", "final_torch_states.pth"))
         torch.save(self.model.optimizers().optimizer.state_dict(), os.path.join(self.log_directory, "checkpoints", "final_torch_optimizer.pth"))
 
@@ -271,9 +431,27 @@ class presence_prediction:
 
         # optionally print results to console and evaluate
         if print_data:
-            start_date = str(self.date) + " 08:00:00"
-            end_date = str(self.date) + " 20:45:00" # str(datetime.date.fromisoformat(processed_args["date"]) + datetime.timedelta(days=int(processed_args["days"]))) + ' 23:59:00'
-            data_headers = pd.date_range(start=start_date, end=end_date, freq='15T').strftime('%H:%M')
+            timeslots_per_day = 52
+            used_weekdays = {0,1,2,3,4,5}
+            start_time = "08:00:00"
+            end_time = "20:45:00"
+            end_date = str(self.date) # + " 20:45:00" # str(datetime.date.fromisoformat(processed_args["date"]) + datetime.timedelta(days=int(processed_args["days"]))) + ' 23:59:00'
+            
+            input_days = len(used_dataset)
+            remaining_days = input_days 
+            missing_days = 0
+            day_index = 0
+            while remaining_days >= 0:
+                i_date = date.fromisoformat(end_date) - timedelta(days=day_index)
+                day_index += 1
+                if i_date.weekday() not in used_weekdays:
+                    missing_days += 1
+                    remaining_days += 1
+                remaining_days -= 1
+
+            input_days += missing_days
+            
+            data_headers = pd.date_range(start=f"01.01.1999 {start_time}", end=f"01.01.1999 {end_time}", freq='15T').strftime('%H:%M')
             #data_headers = pd.timedelta_range(start=datetime.timedelta(hours=6), end=datetime.timedelta(hours=23, minutes=45), freq='15T').delta.abs().components[0]#strftime('%H:%M')
 
             has_labels = False
@@ -295,9 +473,14 @@ class presence_prediction:
             true_positives = 0
             index = 0
             day_count = len(results)
+            last_date = date.fromisoformat(self.date) - timedelta(days=input_days)
             for result in results:
                 index += 1
-                self.logger.headline(f"Result {index}, date {date.fromisoformat(self.date) - timedelta(days=day_count - index)}:")
+                last_date = last_date + timedelta(days=1)
+                while last_date.weekday() not in used_weekdays:
+                    last_date = last_date + timedelta(days=1)
+
+                self.logger.headline(f"Result {index}, date {last_date}:")
                 # try to print in formatted style if headers are available
                 if use_formatting and (data_headers is not None) and (len(data_headers) == len(result)):
                     for result_index, data_header in enumerate(data_headers):
@@ -421,11 +604,13 @@ def main():
     parser.add_argument("--storereadable", action="store_true", help="Warning: This may generate a high amount of local files. If this argument is provided then raw data and processed data will be stored additionally in a readable format, independently from other parameters. This data can not be used as an input ")
     parser.add_argument("--storagename", action="store", help="The name of the text file used to store/retrieve data from/to locally. Must be located within the 'data/storage'-directory. The filename must have the .txt extension and the parameter must be given with no file extension.")
     parser.add_argument("--split", action="store", type=int, help="Optional for predictions and training. This can be used to manually set the amount of validation data at the end of the procured samples, which will not be used for training. Given as a number between 0 and 100. For productive usage, set this to 0.")
+    parser.add_argument("--accelerator", action="store", help="Used accelerator. Default value is auto, which will use CUDA cores if available, otherwise CPU. Options: 'cpu', 'gpu', 'tpu', 'ipu', 'auto'.")
 
     # additional parameters for both training and predictions
     parser.add_argument("--version", action="store", help="Mandatory to perform a prediction, optional for training. Must contain the lightning version number of the directory containting the desired .ckpt file. This file will be used to reconstruct a trained model.")
     parser.add_argument("--shift", action="store", help="Optional for predictions and training. The amount of shift in unknown past data may be given in the format DAYS:TIMESLOTS. For example, if one wants to train a model to look one day into the future, use '--shift 1:0'.")
     parser.add_argument("--user", action="store", type=int, help="Internal user ID used to retrieve parameters for the webhook.")
+    parser.add_argument("--batchsize", action="store", type=int, help="Determines how many days of input the model receives at once.")
 
     # define logging behaviour to prevent spamming files on certain systems (e.g. if executed on server)
     parser.add_argument("--logging", action="store", choices=["full", "text", "console", "none"], help="Defines the amount of output generated during training or prediction. 'Console' will generate console outputs, 'text' will additionally save these to a file, 'full' will additionally generate and save images.")
@@ -473,14 +658,15 @@ def main():
         data_to_storage = processed_args["tostorage"] if processed_args["tostorage"] == True else None, 
         data_storage_filename = processed_args["storagename"], 
         data_to_readable_file = processed_args["storereadable"],
-        version=processed_args["version"],
+        version = processed_args["version"],
         epochs = processed_args["epochs"],
         logging_mode = processed_args["logging"],
         household = processed_args["household"],
         date = processed_args["date"],
         days = processed_args["days"],
         user = processed_args["user"],
-        split = processed_args["split"]
+        split = processed_args["split"],
+        batch_size = processed_args["batchsize"]
     )
 
     if processed_args["train"]: 

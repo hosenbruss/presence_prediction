@@ -19,7 +19,7 @@ class data_processing_util:
     user_id_columns = ["internal_user_id", "webhook_user_id", "webhook_home_id"]
     user_file_path = "data/users/ids.txt"
     env_var_name= "user_ids"
-    urls = [f'https://rl.green-convenience.com/api/v1/positions/convert/${user_id_columns[2]}',
+    urls = [f'https://rl.green-convenience.com/api/v1/positions/convert/${user_id_columns[1]}/${user_id_columns[2]}',
             f"https://rl.green-convenience.com/api/v1/positions/preprocess/${user_id_columns[1]}/${user_id_columns[2]}"]
 
     @staticmethod
@@ -66,7 +66,7 @@ class data_processing_util:
 
 
     """
-    Processes a given users data in JSON format. Expects at least the users home coordinates as a JSON key-value-pair and the users relative locations in JSON list of key-value-pairs. Returns a training set and optionally a validation set of processed data.
+    Processes a given users data in a list of dicts providing 'coordinate' and 'timestamp' keys. Expects at least the users home coordinates as a JSON key-value-pair and the users relative locations in JSON list of key-value-pairs. Returns a training set and optionally a validation set of processed data.
     """
     @staticmethod
     def process_user(home_coordinate, user_data, min_date=None, max_date=None, min_time="08:00:00", max_time="20:45:00", home_cutoff=500, generate_location=True, generate_weather=False, normalize=False, interpolation='ffill', week_days={0,1,2,3,4,5}, validation_split_percentage=0, cluster_count=0) -> tuple[TensorDataset]:
@@ -146,7 +146,7 @@ class data_processing_util:
         n_slots = int(df.shape[0] / n_days)
 
         # interpolate coordinates
-        if interpolation != None: df['coordinate'].interpolate(interpolation, limit_direction='forward', inplace=True)
+        if interpolation != None: df['coordinate'].interpolate(interpolation, limit_direction='forward', limit_area="inside", inplace=True)
 
         # generate lat/long fields
         df[['lat', 'long']] = df['coordinate'].apply(lambda x: pd.Series(x, dtype='float64'))
@@ -213,7 +213,7 @@ class data_processing_util:
         
         # Label data
         distance_2_home_np = df['distance_2_home'].to_numpy()
-        y = torch.from_numpy(np.where(np.isnan(distance_2_home_np), np.nan, distance_2_home_np < 500)).float()
+        y = torch.from_numpy(np.where(np.isnan(distance_2_home_np), np.nan, distance_2_home_np < home_cutoff)).float()
 
         if len(x_traj) != (n_days * n_slots) or len(x_additional) != (n_days * n_slots):
             raise RuntimeError("Sanity check for data processing failed.")
@@ -246,10 +246,10 @@ class data_processing_util:
             target_val=target[day_threshold:,...,0] # TODO: Why this syntax?
             validation_data = TensorDataset(x_val, x_val_add, target_val) 
             
-            return training_data, validation_data
+            return [training_data, validation_data]
         else:
             training_data = TensorDataset(x_input, x_input_additional, target[:, ..., 0]) 
-            return training_data, None
+            return [training_data, None]
     
     @staticmethod
     def generate_dataset_metrics(dataset) -> dict:

@@ -19,20 +19,20 @@ class template(dp):
     
     def _process(self, loaded_raw_data, **kwargs) -> list[tuple[TensorDataset]]:
 
-        processed_training_data_input_1 = None
+        processed_training_data_input_1_shifted = None
         processed_training_data_input_2 = None
         processed_training_data_target = None
 
-        processed_validation_data_input_1 = None
+        processed_validation_data_input_1_shifted = None
         processed_validation_data_input_2 = None
         processed_validation_data_target = None
 
         # TODO: Process loaded_raw_data string into final state
 
-        training_data = TensorDataset(processed_training_data_input_1, processed_training_data_input_2, processed_training_data_target) 
-        validation_data = TensorDataset(processed_validation_data_input_1, processed_validation_data_input_2, processed_validation_data_target) 
+        training_data = TensorDataset(processed_training_data_input_1_shifted, processed_training_data_input_2, processed_training_data_target) 
+        validation_data = TensorDataset(processed_validation_data_input_1_shifted, processed_validation_data_input_2, processed_validation_data_target) 
         
-        return training_data, validation_data
+        return [training_data, validation_data]
     
     # optional; only used for CSV-creation
     def _set_data_headers(self):

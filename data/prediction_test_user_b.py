@@ -164,7 +164,7 @@ class prediction_test_user_b(dp):
         
         prediction_data = TensorDataset(x_input, x_input_additional, target.squeeze(-1)) 
         
-        return prediction_data,
+        return [prediction_data,]
     
     def _set_data_headers(self):
         data_headers = [

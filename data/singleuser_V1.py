@@ -171,7 +171,7 @@ class singleuser_V1(dp):
         target_val=target[day_threshold:,...,0]
         validation_data = TensorDataset(x_val, x_val_add, target_val) 
         
-        return training_data, validation_data
+        return [training_data, validation_data]
     
     def _set_data_headers(self):
         data_headers = [
