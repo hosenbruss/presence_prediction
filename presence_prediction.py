@@ -35,7 +35,7 @@ class presence_prediction:
     default_logging_mode = "CONSOLE"                # defines the amount of logging. 'Full' generates text log files and images. 'Console' generates no files. 
     default_worker_count = 0                        # defines how many threads are used for the data loaders.
     default_epochs = 12                             # defines for how many epochs the training should last.
-    default_accelerator = "cpu"                     # defines which type of processor is used (GPU or CPU)
+    default_accelerator = "auto"                     # defines which type of processor is used (GPU or CPU)
     default_batch_size = 32                         
     default_drop_last = True                        # make sure batches are of equal size by dropping the oldest data
     default_multi_dataloader = False                # use multiple dataloaders. Is required to separate datasets from multiple users if 'drop last' is not enabled.
@@ -364,7 +364,7 @@ class presence_prediction:
             self.logger.info(f"Weights for positive predictions have automatically been set to {pos_weights}.")
         else:
             hard_pos_weights = getattr(self.model, 'pos_weight', "Unkown")
-            self.logger.info(f"Model does not support dynamic adjustment of label weights. Used weights: {hard_pos_weights}. Calculated weights: {pos_weights}.")
+            self.logger.info(f"Model does not support dynamic adjustment of label weights. Used weights: {hard_pos_weights}.")
 
 
         # start visual logging
@@ -666,7 +666,8 @@ def main():
         days = processed_args["days"],
         user = processed_args["user"],
         split = processed_args["split"],
-        batch_size = processed_args["batchsize"]
+        batch_size = processed_args["batchsize"],
+        accelerator = processed_args["accelerator"]
     )
 
     if processed_args["train"]: 
