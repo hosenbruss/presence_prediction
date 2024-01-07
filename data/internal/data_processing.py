@@ -69,7 +69,7 @@ class data_processing_util:
     Processes a given users data in a list of dicts providing 'coordinate' and 'timestamp' keys. Expects at least the users home coordinates as a JSON key-value-pair and the users relative locations in JSON list of key-value-pairs. Returns a training set and optionally a validation set of processed data.
     """
     @staticmethod
-    def process_user(home_coordinate, user_data, min_date=None, max_date=None, min_time="08:00:00", max_time="20:45:00", home_cutoff=500, generate_location=True, generate_weather=False, normalize=False, interpolation='ffill', week_days={0,1,2,3,4,5}, validation_split_percentage=0, cluster_count=0) -> tuple[TensorDataset]:
+    def process_user(home_coordinate, user_data, min_date=None, max_date=None, min_time="08:00:00", max_time="20:45:00", home_cutoff=500, generate_location=True, generate_weather=False, normalize=False, interpolation='ffill', interpolate_last=True, week_days={0,1,2,3,4,5}, validation_split_percentage=0, cluster_count=0) -> tuple[TensorDataset]:
         # process params
         if type(max_date) == str: max_date = datetime.date.fromisoformat(max_date)
         elif type(max_date) == datetime.datetime: max_date = max_date.date()
@@ -94,6 +94,7 @@ class data_processing_util:
         if generate_weather == True: raise NotImplementedError("Weather data is currently not supported.")
         if cluster_count > 0: raise NotImplementedError("Clustering of POIs is currently not supported as the amount of randomness induced by it represents too much noise.")
         if interpolation != None and interpolation != "ffill" and interpolation != "linear": raise ValueError("Only 'ffill' or 'linear' interpolation or no interpolation is supported.")
+        if interpolation == None and interpolate_last == True: raise ValueError("Interpolation method must be specified to use interpolate_last=True.")
         if type(week_days) != set or max(week_days) > 6 or min(week_days) < 0: raise ValueError("Invalid set of week days.")
         if type(validation_split_percentage) != int or validation_split_percentage > 99 or validation_split_percentage < 0: raise ValueError("Validation split percentage must be between 0 and 99")
 
@@ -146,7 +147,9 @@ class data_processing_util:
         n_slots = int(df.shape[0] / n_days)
 
         # interpolate coordinates
-        if interpolation != None: df['coordinate'].interpolate(interpolation, limit_direction='forward', limit_area="inside", inplace=True)
+        if interpolation != None: 
+            interpolation_area = "inside" if interpolate_last == False else None
+            df['coordinate'].interpolate(interpolation, limit_direction='forward', limit_area=interpolation_area, inplace=True)
 
         # generate lat/long fields
         df[['lat', 'long']] = df['coordinate'].apply(lambda x: pd.Series(x, dtype='float64'))

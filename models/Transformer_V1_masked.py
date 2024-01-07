@@ -1,10 +1,10 @@
 import torch
 import pytorch_lightning as pl
-
 import torch.nn as nn
-from sklearn.metrics import precision_score, accuracy_score
 
+from sklearn.metrics import precision_score, accuracy_score
 from .internal.Time2Vec import Time2Vec
+from .internal.model_util import model_util
 
 class Transformer_V1_masked(pl.LightningModule):
     def __init__(self, in_dim, weather_dim, input_dim_3, hidden_dim=10, window_size=1):
@@ -18,14 +18,7 @@ class Transformer_V1_masked(pl.LightningModule):
         self.loss_fun = nn.BCEWithLogitsLoss(pos_weight=self.pos_weight)
         self.fc = nn.Linear(hidden_dim*2, 1)
 
-        self.visual_metrics = dict()
-        self.visual_metrics["Training loss"] = []
-        self.visual_metrics["Training precision"] = []
-        self.visual_metrics["Training accuracy"] = []
-        self.visual_metrics["Validation loss"] = []
-        self.visual_metrics["Validation precision"] = []
-        self.visual_metrics["Validation accuracy"] = []
-
+        model_util.configure_logging(self, False)
         self.save_hyperparameters()
 
 
@@ -67,19 +60,8 @@ class Transformer_V1_masked(pl.LightningModule):
         binary_pred = (pred > 0.5).type(torch.IntTensor) # TODO: replace with filtered_pred?
         filtered_binary_pred = binary_pred[mask]
 
-        filtered_numpy_target = filtered_target.detach().cpu().numpy()
-        filtered_numpy_binary_pred = filtered_binary_pred.detach().cpu().numpy()
-
-        precision = precision_score(filtered_numpy_target, filtered_numpy_binary_pred, zero_division=0)
-        accuracy = accuracy_score(filtered_target, filtered_numpy_binary_pred)
-        
-        self.log('train_loss', loss)
-        self.log('train_precision', precision)
-        self.log('train_accuracy', accuracy)
-
-        self.visual_metrics["Training loss"].append(loss.item())
-        self.visual_metrics["Training precision"].append(precision)
-        self.visual_metrics["Training accuracy"].append(accuracy)
+        model_util.log(self, loss, filtered_binary_pred, filtered_target, "train")
+        model_util.batch_step(self, False, False)
 
         return loss
 
@@ -100,25 +82,15 @@ class Transformer_V1_masked(pl.LightningModule):
         binary_pred = (pred > 0.5).type(torch.IntTensor)    # TODO: replace with filtered_pred?
         filtered_binary_pred = binary_pred[mask]
         
-        filtered_numpy_target = filtered_target.detach().cpu().numpy()
-        filtered_numpy_binary_pred = filtered_binary_pred.detach().cpu().numpy()
-
-        precision = precision_score(filtered_numpy_target, filtered_numpy_binary_pred, zero_division=0)
-        accuracy = accuracy_score(filtered_numpy_target, filtered_numpy_binary_pred)
-        
-        self.log('val_loss', loss)
-        self.log('val_precision', precision)
-        self.log('val_accuracy', accuracy)
-
-        self.visual_metrics["Validation loss"].append(loss.item())
-        self.visual_metrics["Validation precision"].append(precision)
-        self.visual_metrics["Validation accuracy"].append(accuracy)
+        model_util.log(self, loss, filtered_binary_pred, filtered_target, "val")
 
         return {'val_loss': loss}
 
     
     def configure_optimizers(self):
-        return torch.optim.Adam(self.parameters())
+        return model_util.configure_optimizers(self, "Adam")
+
+    
     
     def generate_square_subsequent_mask(self, sz):
         mask = torch.triu(

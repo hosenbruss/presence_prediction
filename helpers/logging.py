@@ -114,7 +114,7 @@ class logger(Callback):
         if self.current_plot_figure == None: raise ModuleNotFoundError("Can not save figure before creating it.")
 
         additional_filename = "_user" + str(self.user_number) if self.user_number != None else ""
-        self.current_plot_figure.savefig(self.logging_directory + os.path.sep + self.image_name.format(name_addition = "_user" + additional_filename))
+        self.current_plot_figure.savefig(self.logging_directory + os.path.sep + self.image_name.format(name_addition = additional_filename))
     
     def show_graph_permanently(self):
         if self.live_show_graph: plt.pause(100000)
@@ -424,9 +424,9 @@ class logger(Callback):
         # Automatic console outputs
         cur_epoch = lightning_model.current_epoch
         last_train_loss = self.get_metric_averages(lightning_model, "Training loss")
-        last_train_loss = round(last_train_loss[-1], 15) if len(last_train_loss) > 1 else None
+        last_train_loss = round(last_train_loss[-1], 15) if last_train_loss != None and len(last_train_loss) > 1 else None
         last_val_loss = self.get_metric_averages(lightning_model, "Validation loss")
-        last_val_loss = round(last_val_loss[-1], 15) if len(last_val_loss) > 1 else None
+        last_val_loss = round(last_val_loss[-1], 15) if last_val_loss != None and len(last_val_loss) > 1 else None
         self.info(f" Epoch {cur_epoch} ended --- Training loss: {last_train_loss} --- Validation loss: {last_val_loss} ")
 
         if self.use_time_profiler:

@@ -22,6 +22,7 @@ from pytorch_lightning.callbacks import LearningRateMonitor
 
 import helpers.logging 
 from data.internal.data_processing import data_processing_util
+from models.internal.model_util import model_util
 
 
 class presence_prediction:
@@ -85,6 +86,7 @@ class presence_prediction:
         
 
         data_processing_util.test_mode = self.test_mode
+        self.lightning_profiler_mode = "simple" if self.log_timings else None
 
         # initialize logger
         self.logger = helpers.logging.logger(self.logging_mode, use_time_profiler=self.log_timings)
@@ -108,6 +110,11 @@ class presence_prediction:
             monitor='train_precision', 
             mode='max'
         ) 
+        last_checkpoint_callback = ModelCheckpoint(
+            filename="conclusion-{epoch:0>7}",
+            every_n_epochs=1,
+            monitor=None
+        ) 
 
         # ensure reproducability of results
         if self.deterministic == True: pl.seed_everything(2, workers=True)
@@ -117,7 +124,7 @@ class presence_prediction:
 
         # initialize trainer (done early for logging and device selection)
         if not os.path.exists(self.log_base_directory): os.makedirs(self.log_base_directory)
-        self.trainer = pl.Trainer(enable_progress_bar=True, deterministic=self.deterministic, max_epochs=self.epochs + 1, log_every_n_steps=1, accelerator=self.accelerator, devices="auto", default_root_dir=self.log_base_directory, callbacks=[tl_checkpoint_callback, ta_checkpoint_callback, tp_checkpoint_callback, self.logger, lr_monitor], logger=CSVLogger(save_dir=self.log_base_directory), num_sanity_val_steps=-1)
+        self.trainer = pl.Trainer(profiler=self.lightning_profiler_mode, enable_progress_bar=True, deterministic=self.deterministic, max_epochs=self.epochs + 1, log_every_n_steps=1, accelerator=self.accelerator, devices="auto", default_root_dir=self.log_base_directory, callbacks=[tl_checkpoint_callback, ta_checkpoint_callback, tp_checkpoint_callback, last_checkpoint_callback, self.logger, lr_monitor], logger=CSVLogger(save_dir=self.log_base_directory), num_sanity_val_steps=-1)
         self.log_directory = self.trainer.logger.log_dir
         self.logger.set_experiment_info(self.log_directory, self.trainer.logger.version, self.model_file, self.data_procurer_file, self.data_from_storage)
         
@@ -244,6 +251,7 @@ class presence_prediction:
         for user_index in range(len(self.datasets)):
             for dataset_type in range(len(self.datasets[user_index])):
                 if self.datasets[user_index][dataset_type] == None: continue
+                set_name = "Training" if dataset_type == 0 else "Validation" 
 
                 # remove oldest samples to ensure batches all have equal size
                 extra_samples = len(self.datasets[user_index][dataset_type]) % self.batch_size
@@ -259,8 +267,6 @@ class presence_prediction:
 
                 # output training data stats
                 dataset_metrics = data_processing_util.generate_dataset_metrics(self.datasets[user_index][dataset_type])
-                set_name = "Training" if dataset_type == 0 else "Validation" 
-
                 self.logger.info(f"{set_name} set metrics for user {user_index}:", True) 
                 self.logger.info(f"- {dataset_metrics['samples']} samples with batch size of {self.batch_size}.") 
                 self.logger.info(f"- {round((dataset_metrics['labeled_count']/dataset_metrics['total_label_fields_count']) * 100)}% of all data is labeled with {dataset_metrics['labeled_count']} labels.")
@@ -281,7 +287,7 @@ class presence_prediction:
                     val_datasets.append(self.datasets[user_index][dataset_type])
                     if self.multi_dataloader == True: val_dataloaders.append(DataLoader(self.datasets[user_index][dataset_type], batch_size=self.batch_size, shuffle=False, num_workers=self.workers))
 
-                    for metric in dataset_metrics: 
+                    for metric in dataset_metrics:  
                         if isinstance(dataset_metrics[metric], numbers.Number): val_average_dataset_metrics[metric] = (dataset_metrics[metric] * dataset_batch_count) + val_average_dataset_metrics.get(metric, 0)
 
             if len(self.datasets[user_index]) < 2 or self.datasets[user_index][1] == None: self.logger.info(f"No validation data set has been provided for user {user_index}.") 
@@ -319,8 +325,8 @@ class presence_prediction:
             if val_batch_count == 1 or train_batch_count == 1: raise ValueError("Having only exactly one batch is not supported by Lightning when using multiple DataLoaders.")
             self.trainer.limit_train_batches = train_batch_count
             if val_batch_count > 0: self.trainer.limit_val_batches = val_batch_count
-
-        self.model.training_batches_per_epoch_external = train_batch_count
+        if val_batch_count > 0: model_util.enable_loop(self.model, "val")        
+        model_util.set_batch_count(train_batch_count)
         self.logger.info(f"Training on {train_batch_count} unique batches per epoch.", True)
         self.logger.info(f"Validating on {val_batch_count} unique batches per epoch.")
 
@@ -364,8 +370,13 @@ class presence_prediction:
             self.logger.info(f"Weights for positive predictions have automatically been set to {pos_weights}.")
         else:
             hard_pos_weights = getattr(self.model, 'pos_weight', "Unkown")
+            if hard_pos_weights != "Unkown": hard_pos_weights = hard_pos_weights.item()
             self.logger.info(f"Model does not support dynamic adjustment of label weights. Used weights: {hard_pos_weights}.")
-
+            
+        # Possible TODO:
+            # - Add more batches with varying offset
+            # - Add more batches with varying length or by patching
+            # - Add multiple training steps (e.g. multiple prediction lengths or more importantly with and without regression)
 
         # start visual logging
         self.logger.start_auto_graph(self.model, self.epochs, None, self.live_show_graph, self.live_save_graph)
@@ -384,6 +395,9 @@ class presence_prediction:
 
 
     def predict(self, print_data=False, use_formatting=False):
+        # TODO: Dynamic interpolation/extrapolation; likely different between training and predictions!
+
+
         if self.date == None:
             raise ValueError("Can not perform prediction on this dataset as household or datetime have not been provided.")
         
@@ -421,13 +435,38 @@ class presence_prediction:
         prediction_trainer = pl.Trainer(inference_mode=True, logger=CSVLogger("predictions"), default_root_dir=None)
         prediction_dataLoader = DataLoader(used_dataset, batch_size=self.batch_size, shuffle=False, num_workers=self.workers)
 
-        results = torch.concat(prediction_trainer.predict(self.model, dataloaders=prediction_dataLoader)) #, ckpt_path=self.full_ckpt_path))
-        if results.size(1) != 52:
+        results = prediction_trainer.predict(self.model, dataloaders=prediction_dataLoader)
+        result_count = len(results)
+        results = torch.concat(results) #, ckpt_path=self.full_ckpt_path))
+
+        if results.size(1) != 52: # only occurs for obsolete flattening transformer
             self.logger.info(f"Changing view on data to list results.")
             results = results.view(-1, 52)
-        if 1 in results.shape[1:]:
+        if results.size(-1) == 1: # occurs for transformer based models
             self.logger.info(f"Squeezing data to list results.")
-            results = results.squeeze(list(range(1, len(results.shape)))) # squeeze, but ignore batch dimension (in case day count is one)
+            results = results.squeeze(-1)
+        if results.size(-2) != label_tensor.size(-2): # occurs for all models that return fewer output then inputs
+            self.logger.info(f"Model returned {results.size(-2)} results when {label_tensor.size(-2)} labels were provided. Adjusting label data for comparison.")
+            seq_length = self.batch_size # TODO: update this to be actual sequence length; should be independet from batch size
+            split_count = math.ceil(label_tensor.size(-2)/seq_length)
+            return_seq_len = result_count/split_count
+            assert return_seq_len == float(int(return_seq_len))
+            return_seq_len = int(return_seq_len)
+            new_label_tensor = None
+            for seq_index in range(0, split_count):
+                start_seq_index = -(seq_index*seq_length) - return_seq_len
+                end_seq_index = -(seq_index*seq_length)
+
+                i_partial_result = None
+                if end_seq_index == 0: i_partial_result = label_tensor[..., start_seq_index:, :]
+                else: i_partial_result = label_tensor[..., start_seq_index:end_seq_index:, :]
+
+                if new_label_tensor == None: new_label_tensor = i_partial_result
+                else: new_label_tensor = torch.cat((new_label_tensor, i_partial_result), -2)
+            
+            label_tensor = new_label_tensor
+            if label_tensor.size() != results.size(): self.logger.critical(f"Failed to adjust labels. New label shape: {label_tensor.size()}")
+            else: self.logger.info("Labels have been adjusted.")
 
         # optionally print results to console and evaluate
         if print_data:
@@ -457,12 +496,12 @@ class presence_prediction:
             has_labels = False
             if label_tensor is not None and len(label_tensor) > 0: 
                 if results.shape != label_tensor.shape:
-                    self.logger.info(f"Model results do not match provided label data. Results can not be verified. Result shape: {results.shape}, {label_tensor.shape}")
+                    self.logger.info(f"Model results do not match provided label data. Results can not be verified. Result shape: {results.shape} - Label shape: {label_tensor.shape}")
                 elif len(label_tensor[~label_tensor.isnan()]) == 0:
                     self.logger.info("No Label Data has been provided, so results can not be verified.")
                 else:
                     has_labels = True
-                    self.logger.info("Label data has been provided.")
+                    self.logger.info("Fitting label data has been provided.")
 
             total_predictions = 0
             nan_labels = 0
@@ -633,10 +672,10 @@ def main():
         processed_args["predict"] = False
     if processed_args["predict"]:
         if not processed_args["version"]:
-            print("Since a trained model is needed to perform a prediction, the 'parameters' argument is mandatory but has been omitted. Canceling execution.")
+            print("Since a trained model is needed to perform a prediction, the version argument is mandatory but has been omitted. Canceling execution.")
             return
         if not processed_args["date"]:
-            print("Since a prediction is performed for a specific time, the 'time' argument is mandatory but has been omitted. Canceling execution.")
+            print("Since a prediction is performed for a specific time, the time argument is mandatory but has been omitted. Canceling execution.")
             return
         
     for filename in [processed_args["data"], processed_args["model"], processed_args["storagename"], processed_args["version"]]:
