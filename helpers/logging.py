@@ -4,6 +4,7 @@ import numpy as np
 import matplotlib
 import matplotlib.pyplot as plt
 import pytorch_lightning as pl
+import datetime
 
 from pytorch_lightning.callbacks import Callback
 from cycler import cycler
@@ -99,6 +100,7 @@ class logger(Callback):
         self.current_plot_ax.xaxis.set_major_locator(plt.MultipleLocator(self.horizontal_grid_steps))
         self.current_plot_ax.set_xlabel("Epochs")
         self.current_plot_ax.set_ylabel("Loss")
+        self.current_plot_ax.set_title(self.get_experiment_string(), color="white", fontweight="bold", y=1.04)
 
         # style graph
         self._set_plot_style()
@@ -183,7 +185,10 @@ class logger(Callback):
 
         if self.live_show_graph: plt.pause(0.1)
 
-    def _set_plot_style(self):
+    def _set_plot_style(self, plot_ax=None, plot_fig=None):
+        if plot_ax == None: plot_ax = self.current_plot_ax
+        if plot_fig == None: plot_fig = self.current_plot_figure
+
         plt.style.use("seaborn-dark")
         bg_color = 0.094, 0.098, 0.101
         for param in ['figure.facecolor', 'axes.facecolor', 'savefig.facecolor']:
@@ -193,18 +198,31 @@ class logger(Callback):
         for param in ['xtick.color', 'ytick.color']:
             plt.rcParams[param] = '0.66'
 
-        self.current_plot_ax.grid(color='#666666') 
-        self.current_plot_ax.set_facecolor(bg_color)
-        self.current_plot_figure.set_facecolor(bg_color)
+        plot_ax.grid(color='#666666') 
+        plot_ax.set_facecolor(bg_color)
+        plot_fig.set_facecolor(bg_color)
 
-        self.current_plot_ax.xaxis.label.set_color('white')
-        self.current_plot_ax.yaxis.label.set_color('white')
+        plot_ax.xaxis.label.set_color('white')
+        plot_ax.yaxis.label.set_color('white')
+        if hasattr(plot_ax, "zaxis"): plot_ax.zaxis.label.set_color('white')
 
-        self.current_plot_ax.tick_params(axis='x', colors='white')
-        self.current_plot_ax.tick_params(axis='y', colors='white')
+        plot_ax.tick_params(axis='x', colors='white')
+        plot_ax.tick_params(axis='y', colors='white')
+        if hasattr(plot_ax, "zaxis"): plot_ax.tick_params(axis='z', colors='white')
 
-        self.current_plot_ax.spines['left'].set_color('white')
-        self.current_plot_ax.spines['bottom'].set_color('white')
+        if hasattr(plot_ax, "zaxis"): 
+            plot_ax.xaxis.pane.fill = False
+            plot_ax.yaxis.pane.fill = False
+            plot_ax.zaxis.pane.fill = False
+
+        if hasattr(plot_ax, "zaxis"):
+            plot_ax.zaxis.pane.set_edgecolor('w')
+            plot_ax.xaxis.pane.set_edgecolor('w')
+            plot_ax.yaxis.pane.set_edgecolor('w')
+
+
+        plot_ax.spines['left'].set_color('white')
+        plot_ax.spines['bottom'].set_color('white')
 
     def _decorate_line(self, drawn_line):
         n_lines = 8
@@ -240,6 +258,12 @@ class logger(Callback):
         
         for removed_anno in removed_annos:
             self.current_annotations.remove(removed_anno)
+    
+    def get_experiment_string(self, file_friendly=False, overwrite_version=None):
+        version = self.current_experiment_version 
+        if overwrite_version != None: version = overwrite_version
+        if file_friendly == False: return (f"{self.model_name}  |  {self.data_procurer_name}  |  Version {version} - {datetime.date.today().strftime('%d.%m.%Y')}").replace("_", " ").title()
+        if file_friendly == True: return (f"{self.model_name}-{self.data_procurer_name}-Version_{version}_{datetime.date.today().strftime('%d.%m.%Y')}").title()
 
 
     def set_experiment_info(self, log_dir, experiment_version, model_name, data_procurer_name, loading_locally):

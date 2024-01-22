@@ -8,6 +8,8 @@ from torch.utils.data import TensorDataset
 import pandas as pd
 import numpy as np
 
+from .data_processing import data_processing_util
+
 
 class data_procurer: 
     local_data_directory = "data" + path.sep + "local_data"
@@ -135,7 +137,7 @@ class data_procurer:
             raise TypeError("The data procurer has returned invalid data and is likely not implemented correctly. A data procurer's data processing must return a single list or a list of lists. These lists must contain a data set for training and optionally for validation.")
 
         # shift data
-        shift = self.interpret_shift_string(shift)
+        shift = data_processing_util.interpret_shift_string(shift)
         if shift != None and shift != 0:
             for i_user_data in shifted_data_sets:
                 for i_user_set in range(2): # training and validation
@@ -161,24 +163,6 @@ class data_procurer:
 
 
         return shifted_data_sets
-
-
-    def interpret_shift_string(self, shift_string):
-        if type(shift_string) is str:
-            if str.count(shift_string, ":") > 0:
-                shift_string = str.split(shift_string, ":")
-                return int(shift_string[0]), int(shift_string[1])
-            else:
-                return tuple(int(shift_string),)
-        elif type(shift_string) is tuple:
-            return shift_string
-        elif type(shift_string) is int:
-            return (shift_string,)
-        elif shift_string == None:
-            return None
-        else:
-            raise ValueError("Invalid shift string has been provided.")
-        
 
 
     def get_raw_data_size(self):
@@ -418,7 +402,7 @@ class data_procurer:
     This data may automatically be stored and retrieved locally depending on the data procurers arguments.
     If the string is in JSON format, an additional CSV-file may be created for manual inspection upon every new live procurement depending on the data procurers arguments.
     """
-    def _load(self) -> str: 
+    def _load(self, **kwargs) -> str: 
         raise NotImplementedError("The specified data procurer does not implement the neccessary function '_load'.")
     
     """
@@ -432,7 +416,7 @@ class data_procurer:
     If the data_procurer only provides data for predictions, the validation DataSet is not used.
     If one does not want to provide validation data in general, the validation set may be replaced with None.
     """
-    def _process(self) -> list[list[TensorDataset, TensorDataset]]: 
+    def _process(self, loaded_raw_data, **kwargs) -> list[list[TensorDataset, TensorDataset]]: 
         raise NotImplementedError("The specified data procurer does not implement the neccessary function '_process'.")
     
     """

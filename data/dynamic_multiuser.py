@@ -1,5 +1,6 @@
 import json
 import argparse
+import datetime
 
 from torch.utils.data import TensorDataset
 
@@ -37,9 +38,14 @@ class dynamic_multiuser(data_procurer):
             # split raw data
             home_coordinate = json_data[index]['coordinate']
             user_data = json_data[index + 1]
+            
+            extra_days = None
+            if kwargs.get("extra", None) != None: extra_days = kwargs.get("days", None) - 1 if kwargs.get("days", None) != None else 0
+            # set extrapolation (used for predictions)
+            extrapolation = kwargs.get("extrapolate", None)
 
             # process data
-            user_datasets = data_processing_util.process_user(home_coordinate, user_data, min_date=None, max_date=None, validation_split_percentage=kwargs.get("split", None))
+            user_datasets = data_processing_util.process_user(home_coordinate, user_data, min_date=None, max_date=None, extra_days=extra_days, extrapolate_to=extrapolation, validation_split_percentage=kwargs.get("split", None))
             all_datasets.append(user_datasets)
 
         return all_datasets

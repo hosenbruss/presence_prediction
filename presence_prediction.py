@@ -13,12 +13,12 @@ import numbers
 
 from datetime import date, timedelta
 from pytorch_lightning.loggers import CSVLogger
-from pytorch_lightning.callbacks import ModelCheckpoint 
+from pytorch_lightning.callbacks import ModelCheckpoint, LearningRateMonitor
+from tqdm import tqdm 
 from pytorch_lightning.utilities.combined_loader import CombinedLoader
 from pytorch_lightning.tuner import Tuner
 from torch.utils.data import DataLoader, TensorDataset, ConcatDataset
 from sklearn.metrics import precision_score, accuracy_score
-from pytorch_lightning.callbacks import LearningRateMonitor
 
 import helpers.logging 
 from data.internal.data_processing import data_processing_util
@@ -36,8 +36,11 @@ class presence_prediction:
     default_logging_mode = "CONSOLE"                # defines the amount of logging. 'Full' generates text log files and images. 'Console' generates no files. 
     default_worker_count = 0                        # defines how many threads are used for the data loaders.
     default_epochs = 12                             # defines for how many epochs the training should last.
-    default_accelerator = "auto"                     # defines which type of processor is used (GPU or CPU)
+    default_accelerator = "auto"                    # defines which type of processor is used (GPU or CPU)
     default_batch_size = 32                         
+    default_sequence_length = 32
+    default_extrapolation = "now"
+    default_data_time_shift = None
     default_drop_last = True                        # make sure batches are of equal size by dropping the oldest data
     default_multi_dataloader = False                # use multiple dataloaders. Is required to separate datasets from multiple users if 'drop last' is not enabled.
     default_find_learning_rate = False              # attempt to dynamically find an optimal fixed learning rate.
@@ -51,7 +54,7 @@ class presence_prediction:
     deterministic = True
 
 
-    def __init__(self, model_file=None, data_procurer_file=None, data_shift=None, data_from_storage=None, data_to_storage=None, data_storage_filename=None, data_to_readable_file=None, batch_size=None, drop_last=None, multi_dataloader=None, find_learning_rate=None, version=None, logging_mode=None, user=None, household=None, date=None, days=None, split=None, epochs=None, accelerator=None, workers=None):
+    def __init__(self, model_file=None, data_procurer_file=None, data_time_shift=None, data_from_storage=None, data_to_storage=None, data_storage_filename=None, data_to_readable_file=None, batch_size=None, sequence_length=None, drop_last=None, multi_dataloader=None, find_learning_rate=None, version=None, logging_mode=None, user=None, household=None, date=None, days=None, extrapolation="now", split=None, epochs=None, accelerator=None, workers=None):
         # prepare all params
         if data_from_storage == True and data_to_storage is None: 
             self.data_to_storage = False
@@ -65,18 +68,20 @@ class presence_prediction:
 
         self.data_procurer_file = data_procurer_file if data_procurer_file is not None else self.default_data_procurer_file
         self.model_file = model_file if model_file is not None else self.default_model_file
+        self.batch_size = batch_size if batch_size is not None else self.default_batch_size
+        self.sequence_length = self.batch_size #sequence_length if sequence_length is not None else self.default_sequence_length
+        self.data_time_shift = data_time_shift if data_time_shift is not None else self.default_data_time_shift
+        self.epochs = epochs if epochs is not None else self.default_epochs
+        self.drop_last = drop_last if drop_last is not None else self.default_drop_last 
+        self.multi_dataloader = multi_dataloader if multi_dataloader is not None else self.default_multi_dataloader 
+        self.find_learning_rate = find_learning_rate if find_learning_rate is not None else self.default_find_learning_rate
         self.data_to_readable_file = data_to_readable_file if data_to_readable_file is not None else self.default_data_to_readable_file
         self.data_storage_file = data_storage_filename if data_storage_filename is not None else self.default_data_storage_file
         self.logging_mode = logging_mode if logging_mode is not None else self.default_logging_mode
         self.log_base_directory = os.path.join("training_results", self.model_file)
-        self.epochs = (epochs if epochs is not None else self.default_epochs)
         self.workers = workers if workers is not None else self.default_worker_count
         self.accelerator = accelerator if accelerator is not None else self.default_accelerator
-        self.batch_size = batch_size if batch_size is not None else self.default_batch_size
-        self.drop_last = drop_last if drop_last is not None else self.default_drop_last 
-        self.multi_dataloader = multi_dataloader if multi_dataloader is not None else self.default_multi_dataloader 
-        self.find_learning_rate = find_learning_rate if find_learning_rate is not None else self.default_find_learning_rate
-        self.household = household
+        self.extrapolation = extrapolation if extrapolation is not None else self.default_extrapolation
         self.date = date
         self.days = days
         self.user = user
@@ -144,9 +149,11 @@ class presence_prediction:
         self.logger.info(f"User parameter for data procurement: '{self.user}'" + (" was given. " if user is not None else " was used by default."))
         self.logger.info(f"Date parameter for data procurement: '{self.date}'" + (" was given. " if date is not None else " was used by default."))
         self.logger.info(f"Days parameter for data procurement: '{self.days}'" + (" was given. " if days is not None else " was used by default."))
+        self.logger.info(f"Extrapolate parameter for data procurement: '{self.extrapolation}'" + (" was given. " if extrapolation is not None else " was used by default."))
         self.logger.info(f"Split parameter for data procurement: '{self.split}'" + (" was given. " if split is not None else " was used by default."))
-        self.logger.info(f"Household ID: '{self.household}'" + (" was given. " if household is not None else " was used by default."))
         self.logger.info(f"Batch size: '{self.batch_size}'" + (" was given. " if batch_size is not None else " was used by default."))
+        self.logger.info(f"Sequence length: '{self.sequence_length}'" + (" was given. " if sequence_length is not None else " was used by default."))
+        self.logger.info(f"Time shift: '{self.data_time_shift}'" + (" was given. " if data_time_shift is not None else " was used by default."))
         self.logger.info(f"Drop last batch if incomplete: '{self.drop_last}'" + (" was given. " if drop_last is not None else " was used by default."))
         self.logger.info(f"Use multiple DataLoaders: '{self.multi_dataloader}'" + (" was given. " if multi_dataloader is not None else " was used by default."))
         self.logger.info(f"Gathering data locally: '{self.data_from_storage}'" + (" was given. " if data_from_storage is not None else " was used by default."))
@@ -177,7 +184,7 @@ class presence_prediction:
         self.logger.info(f"Data procurer {self.data_procurer.__class__.__name__} loaded succesfully.")
 
         # load data
-        self.datasets = self.data_procurer.load(data_shift, date=self.date, days=self.days, user=self.user, household=self.household, split=self.split)
+        self.datasets = self.data_procurer.load(self.data_time_shift, date=self.date, days=self.days, user=self.user, split=self.split, extra=self.data_time_shift, extrapolate=self.extrapolation)
 
 
         # initialize model class
@@ -215,12 +222,15 @@ class presence_prediction:
         else:
             self.logger.info("No trained version of the model was given.")
 
+        # TODO: add sanity check to see if self.days and model.trained_shift or model.supports_regression fit
+
         # ignore known warnings
         warnings.filterwarnings("ignore", ".*does not have many workers.*")
         warnings.filterwarnings("ignore", ".*Experiment logs directory.*")
         warnings.filterwarnings("ignore", ".*You defined a `validation_step` but have no `val_dataloader`.*")
         
 
+    """Performs the model training based on the initially given parameters."""
     def train(self):
         self.logger.headline("Starting Training")
         self.logger.info(f"Storing results in version {self.trainer.logger.version}.")
@@ -233,7 +243,8 @@ class presence_prediction:
             self.logger.info("Using multiple DataLoaders and dropping data when the amount of data is not divisable by the batch size. Using both of these options together is redundant.")
         elif self.multi_dataloader == False and self.drop_last == False:
             self.logger.critical("Warning: Multi Dataloaders are disabled and incomplete batches will not be dropped. This will lead to intermixed datasets if multiple datasets are provided. This should not be used for multi-user training.")
-
+        if self.extrapolation != "none":
+            self.logger.critical("Warning: Using data extrapolation up to current datetime for training purposes. This may heavily alter training data if users are present whose data is significantly older.") 
 
         train_datasets = []
         val_datasets = []
@@ -359,9 +370,9 @@ class presence_prediction:
             neg_fraction = 1 - pos_fraction
             imbalance_ratio = abs((neg_fraction - 0.5) / 0.5)
 
-            # this is a heuristic based on various test cases. More tests with different data may reveal more consise approaches.
-            # ensures that stronger imbalances are not fully compensated, as that may cause a too unstable loss. Small imbalances are compensated almost completely.
-            # alternative viable approach might be to ensure that the label that has less representation is ensured to be be exactly at 0.33 representation after compensation.
+            # This is a heuristic based on various test cases. More tests with different data may reveal more consise approaches.
+            # Ensures that stronger imbalances are not fully compensated, as that may cause an increasingly unstable loss. Small imbalances are compensated almost completely.
+            # Alternative viable approach might be to ensure that the label that has less representation is ensured to be be exactly at 0.33 representation after compensation.
             if neg_fraction >= pos_fraction: pos_weights = (neg_fraction/pos_fraction) * (1 - imbalance_ratio**2)
             if neg_fraction <= pos_fraction: pos_weights = (neg_fraction/pos_fraction) / (1 - imbalance_ratio**2)
             pos_weights = int(pos_weights * 100) / 100 # round down to 2 decimals by truncating
@@ -394,19 +405,346 @@ class presence_prediction:
         return self.logger.logging_directory
 
 
+    def evaluate(self, window_size_step=4, window_offset_step=8, prediction_length_step=1, prediction_length_max=3, user_treshold=0.5, graph_types=(1,2,3), draw_vertical_contours=True, draw_horizontal_contours=False, use_colormap=True, save_video=True, save_image=True, show_live=True):
+        """ 
+        Evaluates a trained models performance by varying inputs across multiple dimensions while performing predicitons. Generates multiple 3D graphs to visualize the dependency of accuarcy and precision upon two input dimensions at a time.
+
+        Args:
+            window_size_step (int): 
+                Desired increase in input sequence length between evaluation steps in days. Keeps increasing until the maximum set by the sequence length parameter is reached. The same sequence length should be used for training and evaluation.
+            window_offset_step (int):
+                Desired increase in the starting position of each test between evaluation steps in days. Keeps increasing until the smallest user's dataset is exhausted. This is most useful if the model is evaluated on the exact same data it has been trained on. The data procureres offline storage feature can be used to ensure parity. 
+            prediction_length_step (int): 
+                Desired increase in the prediction length of each tested batch between evaluation steps in days. Keeps increasing until prediction_length_max is reached. Important: For shift-based models the predictable time span is fixed. This function must be called with the correct parameters to ensure validity of results. If a model has been trained on a 1-day time shift, then the evaluation must have a maximum prediction length of 1 and a prediction length step size of 1.
+            prediction_length_max (int):
+                The desired maximum prediction length in days. Important: For shift-based models the predictable time span is fixed. This function must be called with the correct parameters to ensure validity of results. If a model has been trained on a 1-day time shift, then the evaluation must have a maximum prediction length of 1 and a prediction length step size of 1.
+            user_treshold (float): 
+                The amount of data a dataset must have to be used for evaluation. Accepts values from 0 to 1 which represent the fraction of the procured data's average length in days. If the average user has a length of 100 days and this is set to 0.5, then user data with a length of less than 50 will be ignored.
+            graph_types (list[int]):
+                Determines which graphes should be drawn after evaluation. Any combination of the numbers 1, 2 and 3 is valid, order is ignored.
+            draw_vertical_contours (bool):
+                Determines whether vertical contours should be drawn onto the bottom of the graph, reflecting the vertical axis's values in 2D to potentially improve readablity and aesthetics. 
+            draw_vertical_contours (bool):
+                Determines whether horizontal contours should be drawn onto the bottom of the graph, reflecting either horizontal axis's values in 2D to potentially improve readablity.
+            use_colormap (bool):
+                Determines wether a colormap is used to color individual surfaces depending on their accuracy/precision. If false, then a simple directional shading is used to improve readability.
+            save_video (bool):
+                Determines if a video should be saved to the 'evaluations' directory. If true, then the video saving process starts after the live graph has been closed, if it was generated. This process may take several minutes.
+            save_image(bool):
+                Determines if a image should be saved to the 'evaluations' directory. If true, then the video saving process starts after the live graph has been closed, if it was generated. 
+            show_live (bool):
+                Determines if the graph is shown in an interactive window immediatly after completion of the evaluation.
+                
+                
+        """
+        if self.extrapolation != "none":
+            self.logger.critical("Warning: Using data extrapolation up to current datetime for evaluation purposes. This may heavily alter evaluation data if users are present whose data is significantly older.") 
+
+        
+        import matplotlib.pyplot as plt
+        from matplotlib import cbook, cm
+        from matplotlib.colors import LightSource, Normalize
+        from matplotlib import animation
+
+
+        test_datasets = [] # full datasets, not batched
+        original_set_count = 0
+        total_length = 0
+
+        # make sure the original sequence is divisible by batch size to reproduce training circumstances, even though batches are not needed here, and send tensors to correct device
+        for user_index in range(len(self.datasets)):
+            for dataset_type in range(len(self.datasets[user_index])):
+                if self.datasets[user_index][dataset_type] == None: continue
+                # remove oldest samples to ensure batches all have equal size
+                extra_samples = len(self.datasets[user_index][dataset_type]) % self.batch_size
+
+                if self.drop_last == True:
+                    if extra_samples > 0: 
+                        self.datasets[user_index][dataset_type].tensors = tuple(subtensor[extra_samples:].to(self.model.device) for subtensor in self.datasets[user_index][dataset_type].tensors)
+
+                new_len = len(self.datasets[user_index][dataset_type])
+                if new_len != 0: 
+                    test_datasets.append(self.datasets[user_index][dataset_type])
+                    original_set_count += 1
+                    total_length += new_len
+
+        # remove users who's datasets are too short to prevent as they restrict the available space for offset shifts and as larger sets will have too much of an impact on the results
+        if user_treshold != 0 and user_treshold != None:
+            average_set_length = total_length/original_set_count
+            self.logger.info(f"Average set length before threshold filtering: {average_set_length}.")
+            length_threshold = user_treshold * average_set_length
+            self.logger.info(f"Removing sets that have a length of less than {length_threshold}.")
+            removed_user_count = 0
+            for user_set in test_datasets:
+                if len(user_set) < length_threshold: 
+                    test_datasets.remove(user_set)
+                    removed_user_count += 1
+            
+            self.logger.info(f"Removed {removed_user_count} datasets.")
+
+        # determine if model is shift-based or regressive        
+        training_mode = self.model.hparams.training_mode if hasattr(self.model.hparams, "training_mode") else "unknown"
+        model_type = "regressive" if "regressive" in training_mode else "shift-based" # assume model is shift based unless it uses a specific hyper parameter
+       
+        timeslot_dim = test_datasets[0].tensors[0].size(1)
+
+        prediction_length_max = prediction_length_max      # fixed for some models, given per parameters for other models, given in days
+        prediction_length_step = prediction_length_step    # fixed for all models for now
+        prediction_length_variations = prediction_length_max/prediction_length_step
+        assert prediction_length_variations == int(prediction_length_variations), "Maximum prediction length must be divisible my prediction length steps."
+        prediction_length_variations = int(prediction_length_variations)
+
+        #assert (self.model.trained_shift == self.data_time_shift and prediction_time_max == self.data_time_shift) or self.model.supports_regression == True, "Model needs to support variable prediction time or prediction time and current time shift need to match the time shift the model was trained on."
+        #assert (self.model.trained_shift == self.data_time_shift and prediction_time_step == self.data_time_shift) or (self.model.supports_regression == True and self.model.trained_time_step == prediction_time_step), "Model needs to support variable prediction time and needs to be trained on the given time step or prediction time and current time shift need to match the time shift the model was trained on."
+
+
+        window_size_max = self.sequence_length
+        window_size_step = window_size_step
+        window_size_variations = window_size_max/window_size_step
+        assert window_size_variations == int(window_size_variations), "Sequence length must be divisible by window size step size."
+        assert model_type == "shift-based" or window_size_step > prediction_length_max, "Step size for window size variations must be greater than maximum prediction lenght for regressive models."
+        window_size_variations = int(window_size_variations)
+
+        window_offset_max = min([len(dataset) for dataset in test_datasets]) - window_size_max   # could be set to max(...) to utilize as much data as possible, but larger datasets will have a stronger impact on the results and the offset evaluation becomes ambivalent as larger offsets are only possible for larger datasets
+        window_offset_max = window_offset_max - (window_offset_max % window_offset_step)
+        window_offset_step = window_offset_step
+        window_offset_variations = (window_offset_max/window_offset_step) + 1
+        assert window_offset_variations == int(window_offset_variations), "Sequence length must be divisible by window offset step size."
+        window_offset_variations = int(window_offset_variations)
+
+        self.logger.info(f"Evaluating {len(test_datasets)} datasets on a {model_type} model.")
+        self.logger.info(f"Varying window size from {window_size_step} to {window_size_max} days.")
+        self.logger.info(f"Varying window offset from 0 to {window_offset_max} days.")
+        self.logger.info(f"Varying prediction length from {prediction_length_step} to {prediction_length_max} days.")
+        self.logger.info(f"Performing up to {window_size_variations} * {window_offset_variations} * {prediction_length_variations} = {window_size_variations*window_offset_variations*prediction_length_variations} prediction variations per user.")
+
+        self.model.eval()
+        with torch.no_grad():
+            results = np.full((window_size_variations, window_offset_variations, prediction_length_variations), None)
+
+            total_iteration_counter = 0
+            for i_user in tqdm(range(len(test_datasets)), desc="User", position=0, unit_scale=False, bar_format="{desc:<20}{percentage:3.0f}%|{bar:90}|{n_fmt:>3s}/{total_fmt:3}", colour="#f7f5f2"):
+                for i_window_size_index in tqdm(range(0, window_size_variations), desc="Window Size", position=1, leave=False, unit_scale=(window_size_step if window_size_step > 1 else False), bar_format="{desc:<20}{percentage:3.0f}%|{bar:90}|{n_fmt:>3s}/{total_fmt:3}", colour="#eae5de"):
+                    i_window_size = window_size_step + (i_window_size_index * window_size_step)
+                    for i_window_offset_index in tqdm(range(0, window_offset_variations), desc="Window Offset", position=2, leave=False, unit_scale=(window_offset_step if window_offset_step > 1 else False), bar_format="{desc:<20}{percentage:3.0f}%|{bar:90}|{n_fmt:>3s}/{total_fmt:3}", colour="#ddd6ca"):
+                        i_window_offset = i_window_offset_index * window_offset_step
+                        for i_prediction_length_index in tqdm(range(0, prediction_length_variations), desc="Prediction Length", position=3, leave=False, unit_scale=(prediction_length_step if prediction_length_step > 1 else False), bar_format="{desc:<20}{percentage:3.0f}%|{bar:90}|{n_fmt:>3s}/{total_fmt:3}", colour="#d0c7b6"):
+                            i_prediction_length = prediction_length_step + (prediction_length_step * i_prediction_length_index)
+                            #i_prediction_length_tuple = (i_prediction_length / timeslot_dim, i_prediction_length % timeslot_dim)
+                            i_prediction_length_slots = i_prediction_length * timeslot_dim
+                            i_window_end_slots = (i_window_offset + i_window_size) * timeslot_dim
+
+                            if i_window_offset + i_window_size > len(test_datasets[i_user]): 
+                                continue # end of users data reached
+
+                            i_full_data = test_datasets[i_user][i_window_offset:i_window_offset + i_window_size]
+                            i_input_data = None
+
+                            # regressive models handle data differently and need correct additional settings
+                            if model_type == "regressive":
+                                self.model.prediction_total_length = i_prediction_length
+                                #if hasattr(self.model, 'prediction_step_length'): self.model.prediction_step_length = i_prediction_length_tuple
+                                i_input_data = (i_full_data[0][:-i_prediction_length], i_full_data[1][:-i_prediction_length], None) # cut off days at the end of the sequence to match training input length
+                            else:
+                                i_input_data = i_full_data # labels for shifted data are already in correct positions and full data can be provided
+
+                            i_prediction = (self.model(i_input_data) > 0.5).int()
+                           
+                            if i_prediction.size(-1) == 1: # occurs for transformer based models
+                                i_prediction = i_prediction.squeeze(-1)
+
+                            i_prediction = i_prediction.clone().detach().flatten().cpu().numpy()[-i_prediction_length_slots:] # TODO: only take in last prediction step?
+
+                            i_labels = i_full_data[-1][-i_prediction_length:].clone().detach().flatten().cpu().numpy() 
+
+                            label_mask = np.isnan(i_labels) # make sure only data with available labels is evaluated
+
+                            if results[i_window_size_index][i_window_offset_index][i_prediction_length_index] == None:
+                                results[i_window_size_index][i_window_offset_index][i_prediction_length_index] = {"prediction": [], "label": []}
+
+                            results[i_window_size_index][i_window_offset_index][i_prediction_length_index]["prediction"].extend(i_prediction[~label_mask].tolist())
+                            results[i_window_size_index][i_window_offset_index][i_prediction_length_index]["label"].extend(i_labels[~label_mask].tolist())
+
+                            total_iteration_counter += 1
+
+            self.logger.info(f"Performed {total_iteration_counter} iterations.")
+
+            # Create figure with reseved slots for all desired plots
+            graph_type_count = len(graph_types) # TODO: Test with size 1
+            fig, ax = plt.subplots(subplot_kw=dict(projection='3d'), nrows=2, ncols=graph_type_count)
+            
+            # Set up additional visual elements
+            fig.set_size_inches(20, 10)
+            #fig.supylabel("Close by pressing Control+W", color="white")
+            fig.suptitle(self.logger.get_experiment_string(overwrite_version=self.version), color="white")
+            fig.patches.extend([plt.Rectangle((0, 0), 0.999, 0.999, fill=True, facecolor=(0.094, 0.098, 0.101), hatch="ooo", alpha=1, zorder=-2, transform=fig.transFigure, figure=fig)])
+            fig.patches.extend([plt.Rectangle((0.125,0.51),0.78,0.43,
+                                  fill=True, facecolor='#222222', alpha=0.6, zorder=-1, edgecolor="#000000", linewidth=2,
+                                  transform=fig.transFigure, figure=fig)])
+            fig.patches.extend([plt.Rectangle((0.125,0.05),0.78,0.43,
+                                  fill=True, facecolor='#222222', alpha=0.6, zorder=-1, edgecolor="#000000", linewidth=2,
+                                  transform=fig.transFigure, figure=fig)])
+            
+            fig.text(0.095, 0.725, "Accuracy", rotation="vertical", fontsize="xx-large", fontweight="bold", color="white", horizontalalignment="center", verticalalignment="center")
+            fig.text(0.095, 0.265, "Precision", rotation="vertical", fontsize="xx-large", fontweight="bold", color="white", horizontalalignment="center", verticalalignment="center")
+
+            # set vertical position of all graphs to generate properly positioned rows
+            for pos in range (0, graph_type_count):
+                full_pos = (1, pos) if graph_type_count > 1 else 1
+                l, b, w, h = ax[full_pos].get_position().bounds
+                ax[full_pos].set_position([l, 0.09, w, h])
+            for pos in range (0, graph_type_count):
+                full_pos = (0, pos) if graph_type_count > 1 else 0
+                l, b, w, h = ax[full_pos].get_position().bounds
+                ax[full_pos].set_position([l, 0.55, w, h])
+            
+            # function to get unweighted average score across one dimension/one slice of the original array to reduce dimensionality
+            def get_average_scores(one_d_array, score_type):
+                sum_score = 0
+                valid_days = 0
+                for row in one_d_array:
+                    cur_score = 0
+                    if score_type == "Precision": 
+                        cur_score = precision_score(row["label"], row["prediction"], zero_division=np.nan)   
+                    elif score_type == "Accuracy":
+                        cur_score = accuracy_score(row["label"], row["prediction"])
+
+                    # catch case where precision can't be calculated when there are no positive labels
+                    if not np.isnan(cur_score): 
+                        valid_days += 1
+                        sum_score += cur_score
+
+                if valid_days == 0: return np.nan
+                else: return (sum_score/valid_days)
+
+            # function used to generate all graphs
+            def generate_graph_4D_to_3D(figure, subplot, data_4D, flatten_axis, x_label, y_label, x_step, y_step, x_zero_based, y_zero_based, output_dim):
+
+                # flatten and calculate score across one dimension; this reduces dimensionality by 2 since scores are calculated across all timeslots and then averaged across one dimension
+                Z = np.apply_along_axis(get_average_scores, flatten_axis, data_4D, output_dim)
+
+                original_y_axis_variations = Z.shape[0]
+                original_x_axis_variations = Z.shape[1]
+
+                # matplotlib doesn't like plotting an axis of length 1 as that reduces the 3D plot to a 2D plot, so duplicate that dimension to have two identical entries. Only neccessary when one value is kept constant due to evaluation settings.
+                if 1 == Z.shape[0]: Z = np.concatenate((Z, Z), axis=0)
+                if 1 == Z.shape[1]: Z = np.concatenate((Z, Z), axis=1)
+
+                y_axis_variations = Z.shape[0]
+                x_axis_variations = Z.shape[1]
+
+                # Creating meshgrid; required by matplotlib to draw surfaces in 3D space
+                x = np.linspace(0, x_axis_variations -1, x_axis_variations)
+                y = np.linspace(0, y_axis_variations -1, y_axis_variations) # Check if correct contents
+                X, Y = np.meshgrid(x, y)
+
+                # generate one surface plot
+                if use_colormap == False: 
+                    ls = LightSource(90, 10)
+                    subplot.plot_surface(X, Y, Z, rstride=1, cstride=1, lightsource=ls, shade=True, antialiased=True, color="white", alpha=0.85, edgecolor=(1,1,1,1)) #antialiased=False, shade=False) rstride=0.1, cstride=0.1, 
+                else: 
+                    subplot.plot_surface(X, Y, Z, rstride=1, cstride=1, shade=True, antialiased=True, cmap=cm.Greys_r, norm=Normalize(vmin=0.2, vmax=1), alpha=0.85, edgecolor=(1,1,1,1))
+
+                # remember for animation    
+                subplot.custom_x = X
+                subplot.custom_y = Y
+                subplot.custom_z = Z
+
+                # configure visual elements for this plot
+                self.logger._set_plot_style(subplot, figure)
+                subplot.set_title(f"{x_label}, {y_label} → {output_dim}", color="white")
+                subplot.patch.set_alpha(0.0)
+                subplot.xaxis.set_ticks(range(0, original_x_axis_variations))
+                subplot.yaxis.set_ticks(range(0, original_y_axis_variations))
+                subplot.xaxis.set_ticklabels([(i * x_step + (x_step if x_zero_based==False else 0)) for i in range (0, original_x_axis_variations)])
+                subplot.yaxis.set_ticklabels([(i * y_step + (y_step if y_zero_based==False else 0)) for i in range (0, original_y_axis_variations)])
+                subplot.xaxis.set_label_text(f"{x_label} in days")
+                subplot.yaxis.set_label_text(f"{y_label} in days")
+                subplot.set_zlabel(f"{output_dim}")
+                subplot.set_zlim(0, 1)
+                if draw_horizontal_contours:
+                    subplot.set_xlim(-1, x_axis_variations - 1)
+                    subplot.set_ylim(0, y_axis_variations)
+                    subplot.contour(X, Y, Z, zdir='y', offset=x_axis_variations + 2, levels=1, colors="#ddd6ca")
+                    subplot.contour(X, Y, Z, zdir='x', offset=-1, levels=1, colors="#ddd6ca")
+                if draw_vertical_contours:
+                    subplot.contour(X, Y, Z, zdir='z', offset=0, cmap='gray')
+
+            # get proper indexing for differently generated matplotlib ax arrays
+            accuracy_ax_indices = [(0, acc_i) for acc_i in range (0,3)] if graph_type_count > 1 else (0,)
+            precision_ax_indices = [(1, prec_i) for prec_i in range (0,3)] if graph_type_count > 1 else (1,)
+
+            # generate accuracy plots
+            if 1 in graph_types: generate_graph_4D_to_3D(fig, ax[accuracy_ax_indices[0]], results, 1, "Prediction Length", "Input Length", prediction_length_step, window_size_step, False, False, "Accuracy")
+            if 2 in graph_types: generate_graph_4D_to_3D(fig, ax[accuracy_ax_indices[1]], results, 0, "Prediction Length", "Input Offset", prediction_length_step, window_offset_step, False, True, "Accuracy")
+            if 3 in graph_types: generate_graph_4D_to_3D(fig, ax[accuracy_ax_indices[2]], results, 2, "Input Offset", "Input Length", window_offset_step, window_size_step, True, False, "Accuracy")
+            # generate precision plots
+            if 1 in graph_types: generate_graph_4D_to_3D(fig, ax[precision_ax_indices[0]], results, 1, "Prediction Length", "Input Length", prediction_length_step, window_size_step, False, False, "Precision")
+            if 2 in graph_types: generate_graph_4D_to_3D(fig, ax[precision_ax_indices[1]], results, 0, "Prediction Length", "Input Offset", prediction_length_step, window_offset_step, False, True, "Precision")
+            if 3 in graph_types: generate_graph_4D_to_3D(fig, ax[precision_ax_indices[2]], results, 2, "Input Offset", "Input Length", window_offset_step, window_size_step, True, False, "Precision")
+
+            
+            if show_live: 
+                #manager = plt.get_current_fig_manager()
+                #manager.full_screen_toggle()
+                plt.show()
+                
+
+            if save_image == True or save_video == True:
+                os.makedirs("evaluations", exist_ok=True)
+                if save_image:
+                    img_file_type = "png"
+                    full_image_path = full_video_path = os.path.join("evaluations", self.logger.get_experiment_string(file_friendly=True, overwrite_version=self.version) + "." + img_file_type)
+                    fig.savefig(full_image_path)
+                    self.logger.info(f"Image stored to {full_image_path}.")
+                if save_video:
+                    def update(frame):
+                        angle_norm = (frame + 180) % 360 - 180
+                        for row_index in range(0,2):
+                            if graph_type_count > 1:
+                                for column_index in range(0, graph_type_count):
+                                    ax[row_index, column_index].view_init(ax[row_index, column_index].elev, angle_norm)#, roll+1)
+                            else:
+                                ax[row_index].view_init(ax[row_index].elev, angle_norm)#, roll+1)
+
+                        rotate_light = False # inconsistent results
+                        if rotate_light:
+                            #new_surf_color = new_ls.shade_rgb(np.ones((ax[0,1].custom_z.shape[0], ax[0,1].custom_z.shape[1], 3)), ax[0,1].custom_z, blend_mode="soft", vert_exag=2) # can be used instead of lightsourced itself with facecolors=new_surf_color
+                            for subplot in np.nditer(ax): 
+                                if hasattr(subplot, "custom_surface"): subplot.custom_surface.remove()
+                                new_ls = LightSource(90 - frame, 0)
+                                subplot.custom_surface = subplot.plot_surface(subplot.custom_x, subplot.custom_y, subplot.custom_z, rstride=1, cstride=1, lightsource=new_ls, shade=True, antialiased=True, color="white", alpha=0.85, edgecolor=(1,1,1,1)) 
+
+                    self.logger.info("Generating animation file. This may take several minutes.")
+                    os.makedirs("evaluations", exist_ok=True)
+
+                    video_file_type = "gif"
+                    full_video_path = os.path.join("evaluations", self.logger.get_experiment_string(file_friendly=True, overwrite_version=self.version) + "." + video_file_type)
+
+                    ani = animation.FuncAnimation(fig=fig, func=update, frames=360, interval=50)
+                    ani.save(filename=full_video_path, writer="pillow")
+                    self.logger.info(f"Video stored to {full_video_path}.")
+                
+
+
+    """Performs a prediction based on the initially given parameters. Standardizes the results of different models to a consistent output format, optionally returns labels if the are available and may print evaluation to console."""
     def predict(self, print_data=False, use_formatting=False):
-        # TODO: Dynamic interpolation/extrapolation; likely different between training and predictions!
+        # TODO: 
+            # - Rework this to only process and return relevant data? Currently works with multiple batches and if output count does not match input count then incorrect console logs are produced
+            # - Make sure return values are easily interpretable and fit the 'days' input. Outputs should probably just be just of length: 'days'
 
-
-        if self.date == None:
-            raise ValueError("Can not perform prediction on this dataset as household or datetime have not been provided.")
+        if self.extrapolation == "none":
+            self.logger.critical("Warning: Using no data extrapolation for predictions. This may lead to unexpected results for users whose data has not been updated recently. Productive predictions should always be performed with extrapolation enabled.") 
         
         if self.version == None:
             raise ValueError("No version has been provided and no trained model could be loaded.")
+        if self.days == None:
+            raise ValueError("No prediction length has been provided.")
 
         self.logger.headline("Starting Prediction")
         self.logger.info(f"Predicting starting from {self.date}.")
         self.logger.info(f"Predicting the next {self.days} days.")
+
 
         one_user_mode = False
         input_tensors = None
@@ -474,21 +812,22 @@ class presence_prediction:
             used_weekdays = {0,1,2,3,4,5}
             start_time = "08:00:00"
             end_time = "20:45:00"
-            end_date = str(self.date) # + " 20:45:00" # str(datetime.date.fromisoformat(processed_args["date"]) + datetime.timedelta(days=int(processed_args["days"]))) + ' 23:59:00'
+            end_date = date.fromisoformat(str(self.date)) if self.date != None else date.today()
+            end_date += timedelta(days=self.days - 1)
             
-            input_days = len(used_dataset)
-            remaining_days = input_days 
+            output_days_count = len(results)
+            remaining_days = output_days_count 
             missing_days = 0
             day_index = 0
             while remaining_days >= 0:
-                i_date = date.fromisoformat(end_date) - timedelta(days=day_index)
+                i_date = end_date - timedelta(days=day_index)
                 day_index += 1
                 if i_date.weekday() not in used_weekdays:
                     missing_days += 1
                     remaining_days += 1
                 remaining_days -= 1
 
-            input_days += missing_days
+            output_days_count += missing_days
             
             data_headers = pd.date_range(start=f"01.01.1999 {start_time}", end=f"01.01.1999 {end_time}", freq='15T').strftime('%H:%M')
             #data_headers = pd.timedelta_range(start=datetime.timedelta(hours=6), end=datetime.timedelta(hours=23, minutes=45), freq='15T').delta.abs().components[0]#strftime('%H:%M')
@@ -512,7 +851,7 @@ class presence_prediction:
             true_positives = 0
             index = 0
             day_count = len(results)
-            last_date = date.fromisoformat(self.date) - timedelta(days=input_days)
+            last_date = end_date - timedelta(days=output_days_count)
             for result in results:
                 index += 1
                 last_date = last_date + timedelta(days=1)
@@ -624,17 +963,18 @@ def main():
     parser = argparse.ArgumentParser()
 
     # define task
-    parser.add_argument("-t", "--train", action="store_true", help="When this flag is provided a new model will be trained. If neither 'train' nor 'predict' is provided, 'train' will be used as a fallback.")
-    parser.add_argument("-p", "--predict", action="store_true", help="When this flag is provided a presence prediction for a given household will be performed on a pre-trained model.")
+    parser.add_argument("--train", action="store_true", help="When this flag is provided a new model will be trained.")
+    parser.add_argument("--predict", action="store_true", help="When this flag is provided a presence prediction will be performed on a pre-trained model.")
+    parser.add_argument("--evaluate", action="store_true", help="When this flag is provided multiple presence predictions with varied inputs will be performed on a pre-trained model.")
 
     # define data and model (mandatory for all tasks; default values will be provided if parameters are omitted)
-    parser.add_argument("-d", "--data", action="store", help="Name of the data procurement module (OR DATA LOADER?), located in the 'data' sub-directory. This file must implement a class with the functions load() which loads and returns unprocessed data and the function process() to load processed data and return a DataLoader to be used by PyTorch. The procurer may optionally accept parameters for the household and datetime to load specific data.")
-    parser.add_argument("-m", "--model", action="store", help="Name of the (lightning) module defining the model to be used, located in the 'models' sub-directory. . The module must be contained in the given file and the module's class name must have the same name as file name.")
+    parser.add_argument("--data", action="store", help="Name of the data procurement module (OR DATA LOADER?), located in the 'data' sub-directory. This file must implement a class with the functions load() which loads and returns unprocessed data and the function process() to load processed data and return a DataLoader to be used by PyTorch. The procurer may optionally accept parameters for the household and datetime to load specific data.")
+    parser.add_argument("--model", action="store", help="Name of the (lightning) module defining the model to be used, located in the 'models' sub-directory. The module must be contained in the given file and the module's class name must have the same name as file name.")
 
     # additional parameters for prediction; not neccessary for training
-    parser.add_argument("--date", action="store", help="Mandatory to perform a prediction, optional for training. Must contain the date and time you want to get the data for.")
-    parser.add_argument("--days", action="store", type=int, help="Mandatory to perform a prediction, optional for training. Must contain the amount of days you want to predict, starting from the given date.")
-    parser.add_argument("--household", action="store", type=int, help="Mandatory to perform a prediction, optional for training. Must contain the ID of the household you want to get the data for.")
+    parser.add_argument("--days", action="store", type=int, help="Mandatory to perform a prediction, optional for training. Must contain the amount of days you want to predict, including the current day.")
+    parser.add_argument("--extrapolation", action="store", help="For real-life predictions, this should always be set to 'now'. Alternatively supports 'none' and 'last', only used when intentionally performing test prediction for past points in time in conjunction with the date parameter.")
+    parser.add_argument("--date", action="store", help="Optional, mainly used for individual test predictions. Not will artifically prolong or truncate available data before processing.")
 
     # additional optional parameters for training; not neccessary for prediction 
     parser.add_argument("--epochs", action="store", type=int, help="The number of epochs the training should run for.")
@@ -663,19 +1003,20 @@ def main():
     print()
 
     # --- first sanity check for arguments  ---
-    if processed_args["train"] and processed_args["predict"]:
+    if sum((processed_args["train"], processed_args["predict"], processed_args["evaluate"])) > 1:
         print("Cannot train and predict at the same time. Only one of these arguments must be provided. Canceling execution.")
         return
-    if not processed_args["train"] and not processed_args["predict"]: 
+    if sum((processed_args["train"], processed_args["predict"], processed_args["evaluate"])) < 1: 
         print("No action was specified. Defaulting to training mode.")
         processed_args["train"] = True
         processed_args["predict"] = False
+        processed_args["evaluate"] = False
     if processed_args["predict"]:
         if not processed_args["version"]:
             print("Since a trained model is needed to perform a prediction, the version argument is mandatory but has been omitted. Canceling execution.")
             return
-        if not processed_args["date"]:
-            print("Since a prediction is performed for a specific time, the time argument is mandatory but has been omitted. Canceling execution.")
+        if not processed_args["days"]:
+            print("Since a prediction is performed for a specific length, the days argument is mandatory but has been omitted. Canceling execution.")
             return
         
     for filename in [processed_args["data"], processed_args["model"], processed_args["storagename"], processed_args["version"]]:
@@ -692,7 +1033,7 @@ def main():
     new_presence_prediction = presence_prediction(
         model_file = processed_args["model"], 
         data_procurer_file = processed_args["data"], 
-        data_shift = processed_args["shift"],
+        data_time_shift = processed_args["shift"],
         data_from_storage = processed_args["fromstorage"] if processed_args["fromstorage"] == True else None, 
         data_to_storage = processed_args["tostorage"] if processed_args["tostorage"] == True else None, 
         data_storage_filename = processed_args["storagename"], 
@@ -700,10 +1041,10 @@ def main():
         version = processed_args["version"],
         epochs = processed_args["epochs"],
         logging_mode = processed_args["logging"],
-        household = processed_args["household"],
         date = processed_args["date"],
         days = processed_args["days"],
         user = processed_args["user"],
+        extrapolation = processed_args["extrapolation"], 
         split = processed_args["split"],
         batch_size = processed_args["batchsize"],
         accelerator = processed_args["accelerator"]
@@ -720,6 +1061,9 @@ def main():
 
         # return prediction
         return prediction, certainty, expected_result
+    elif processed_args["evaluate"]:
+        # perform the prediction 
+        new_presence_prediction.evaluate()
     
 
 

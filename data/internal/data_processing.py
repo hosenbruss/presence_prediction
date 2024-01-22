@@ -65,11 +65,52 @@ class data_processing_util:
         return text_data
 
 
-    """
-    Processes a given users data in a list of dicts providing 'coordinate' and 'timestamp' keys. Expects at least the users home coordinates as a JSON key-value-pair and the users relative locations in JSON list of key-value-pairs. Returns a training set and optionally a validation set of processed data.
-    """
+
     @staticmethod
-    def process_user(home_coordinate, user_data, min_date=None, max_date=None, min_time="08:00:00", max_time="20:45:00", home_cutoff=500, generate_location=True, generate_weather=False, normalize=False, interpolation='ffill', interpolate_last=True, week_days={0,1,2,3,4,5}, validation_split_percentage=0, cluster_count=0) -> tuple[TensorDataset]:
+    def process_user(home_coordinate, user_data, min_time="08:00:00", max_time="20:45:00", time_steps=15, home_cutoff=500, interpolation='ffill', extrapolate_to="now", week_days={0,1,2,3,4,5}, min_date=None, max_date=None, extra_days=0, validation_split_percentage=0, generate_location=True, generate_weather=False, normalize=False, cluster_count=0) -> tuple[TensorDataset]:
+        r"""Processes a given users data. Expects at least the users home coordinates as a JSON key-value-pair and the users relative locations in JSON list of key-value-pairs. Returns a training set and optionally a validation set of processed data.
+    
+        Args:
+            home_coordinate (string): 
+                The users home coordinates as a string for latitude and longitude.
+            user_data (list[dict]): 
+                A list of dicts providing 'coordinate' and 'timestamp' keys for a sequence of the users relative locations.
+            min_time (time or string): 
+                Defines the beginning of the daily schedule, which is enforced for every day. Missing data is interpolated/extrapolated and surplus data is discarded. This should not include times that are never present in the input data.
+            max_time (time or string): 
+                Defines the beginning of the daily schedule, which is enforced for every day. Missing data is interpolated/extrapolated and surplus data is discarded. This should not include times that are never present in the input data.
+            time_steps (int):
+                Defines the time between data points. Must match the input data.
+            home_cutoff: 
+                Defines at which relative distance from his home the user is considered to be at home.
+            interpolation: 
+                Defines the interpolation method to be used. Supports 'ffill' (forward fill), 'linear' and None.
+            extrapolate_to: 
+                Defines up to which point the location data should be extrapolated. Supports 'now' to extrapolate to current datetime, 'last' to extrapolate to the last day and time in the set and None. Uses the same method that is used for interpolation and requires interpolation to be active.
+            week_days:
+                A zero based list of week-day indices. The given weekdays are included in the dataset, the remaining ones are dropped. This should not include days that are missing in the input data.
+            min_date (date or string): 
+                The output will be truncated at the given date. Does not affect interpolation/extrapolation. This may be used for effiency in some cases or for testing purposes. 
+            max_date (date or string): 
+                The output will be truncated at the given date. Does not affect interpolation/extrapolation. This may be used for effiency in some cases or for testing purposes.
+            extra_days (int):
+                The output will be lengthend by the given amount of days. This can be used to add additional 'future known' information, which some models may use. 
+            validation_split_percentage: 
+                Float number between 0 and 99 which indicates how much of the labeled data should be reserved for the validation set. If set to 0, then no validation set is created and all data is used for the training set.
+            generate_location: 
+                (Not implemented yet). Wether location data should be included in the final dataset. Can be used to train a model that only captures seasonality, which does not depend on current location data at prediction time.
+            generate_weather:
+                (Not implemented yet). Wether weather data should be included in the final dataset.
+            normalize:
+                (Not implemented yet). Wether location data should be normalized.
+            cluster_count: 
+                (Not implemented). A number higher than 0 will create additional data by automatically calculating cluster centers and distances to these centers at every time step. This is currently not supported as it introduces vast amounts of randomness during prediction time.
+            
+
+        Returns:
+            [TensorDataset, TensorDataset]: Returns a training TensorDataset and optionally a validation TensorDataset. If there is no validation split, the latter is replaced with None.
+        """
+        
         # process params
         if type(max_date) == str: max_date = datetime.date.fromisoformat(max_date)
         elif type(max_date) == datetime.datetime: max_date = max_date.date()
@@ -94,15 +135,16 @@ class data_processing_util:
         if generate_weather == True: raise NotImplementedError("Weather data is currently not supported.")
         if cluster_count > 0: raise NotImplementedError("Clustering of POIs is currently not supported as the amount of randomness induced by it represents too much noise.")
         if interpolation != None and interpolation != "ffill" and interpolation != "linear": raise ValueError("Only 'ffill' or 'linear' interpolation or no interpolation is supported.")
-        if interpolation == None and interpolate_last == True: raise ValueError("Interpolation method must be specified to use interpolate_last=True.")
         if type(week_days) != set or max(week_days) > 6 or min(week_days) < 0: raise ValueError("Invalid set of week days.")
         if type(validation_split_percentage) != int or validation_split_percentage > 99 or validation_split_percentage < 0: raise ValueError("Validation split percentage must be between 0 and 99")
+        if interpolation != None and type(extrapolate_to) != str and extrapolate_to not in ("now", "last", "none"): raise ValueError("Extrapolation supports variants 'now' to extrapolate to current datetime, 'last' to extrapolate to the end of the last day and 'none' to disable extrapolation. Interpolation needs to be enabled.") 
+        if extrapolate_to == "now" and max_date != None: raise ValueError("Can not use max_date parameter and extrapolate_to='now' at the same time as extrapolation sets max date implicitly.")
 
         # drop originally empty values
         main_df = pd.DataFrame(user_data).dropna(subset=['coordinate'])
 
         # convert the timestamp field to a datetime object and a string for get_date_frame
-        main_df['datetime'] = pd.to_datetime(main_df['timestamp'], unit='ms').dt.round('15min')
+        main_df['datetime'] = pd.to_datetime(main_df['timestamp'], unit='ms').dt.round(f'{time_steps}min')
         
         # drop duplicates
         main_df.drop_duplicates(subset='datetime', keep='first', inplace=True)
@@ -111,15 +153,28 @@ class data_processing_util:
         # Calculate the earliest and latest dates in the DataFrame
         dataset_earliest_date = main_df['datetime'].min().date()
         dataset_latest_date = main_df['datetime'].max().date()
+        used_earlist_date = dataset_earliest_date
+        used_latest_date = dataset_latest_date
         # use explicitly given dates instead if possible
-        used_earlist_date = min_date if min_date != None else dataset_earliest_date
-        used_latest_date = max_date if max_date != None else dataset_latest_date
+        if min_date != None: used_earlist_date = min_date
+        if max_date != None: used_latest_date = max_date
+        # potentially expand further if used latest date is still before current date
+        if extrapolate_to == 'now':
+            current_datetime = datetime.datetime.now() 
+            if current_datetime.date() > used_latest_date: used_latest_date = current_datetime.date()
+        # add extra days (used for shift-based models)
+        if extra_days != None:
+            used_latest_date = used_latest_date + datetime.timedelta(days=extra_days)
+
+        #print(f"Producing data up to {used_latest_date}.")
+
+        
         # assume time is always explicitly given or implictly set to maximum time range in a day
         used_min_time = min_time
         used_max_time = max_time
 
         # Create a new datetime range with 15-minute intervals
-        time_range = pd.date_range(start=str(used_earlist_date) + " " + str(used_min_time), end=str(used_latest_date) + " " + str(used_max_time), freq='15T')
+        time_range = pd.date_range(start=str(used_earlist_date) + " " + str(used_min_time), end=str(used_latest_date) + " " + str(used_max_time), freq=f'{time_steps}T')
 
         # Create a new DataFrame with the datetime range
         new_df = pd.DataFrame({'datetime': time_range})
@@ -146,9 +201,28 @@ class data_processing_util:
         n_days = df['datetime'].dt.date.nunique()
         n_slots = int(df.shape[0] / n_days)
 
+        extrapolated_days = 0
         # interpolate coordinates
         if interpolation != None: 
-            interpolation_area = "inside" if interpolate_last == False else None
+            interpolation_area = "inside"
+            if extrapolate_to == "last":
+                interpolation_area = None # doesn't limit pandas interpolation area, effectively including "inside" (interpolation) and "outside" (extrapolation)
+            elif extrapolate_to == "now":
+                last_data_index = df['coordinate'].last_valid_index()
+                latest_data_datetime = df['datetime'][last_data_index]
+                current_datetime = datetime.datetime.now()
+                if latest_data_datetime < current_datetime: 
+                    current_datetime += datetime.timedelta(hours = 2)
+                    desired_latest_time_slot_index = max(                           
+                        df[df["datetime"] < current_datetime].index   
+                    )
+
+                    #print(f"Extrapolating from {df.at[last_data_index, 'coordinate']} at {df.at[last_data_index, 'datetime']}")
+                    #print(f"Extrapolating to   {df.at[desired_latest_time_slot_index, 'coordinate']} at {df.at[desired_latest_time_slot_index, 'datetime']}")
+
+                    # if there is no data in the last slot, copy last available coordinates before interpolation to change interpolation area
+                    if pd.isna(df.loc[desired_latest_time_slot_index, 'coordinate']):
+                        df.at[desired_latest_time_slot_index, 'coordinate'] = df.at[last_data_index, 'coordinate']
             df['coordinate'].interpolate(interpolation, limit_direction='forward', limit_area=interpolation_area, inplace=True)
 
         # generate lat/long fields
@@ -158,8 +232,7 @@ class data_processing_util:
         #df.drop('datestr', axis=1, inplace=True) # only needed for above func
 
         # TODO Old: Define kmeans hyper param
-        n_clusters = 0
-        ip_df = get_ip_frame(df, home_coordinate, n_clusters=n_clusters, spherical_dist=False)
+        ip_df = get_ip_frame(df, home_coordinate, n_clusters=cluster_count, spherical_dist=False)
 
         # TODO weather - ignores weather for now (needs exact location not only relative map)
         df = pd.concat([df.reset_index(drop=True),
@@ -179,7 +252,7 @@ class data_processing_util:
             df['distance_2_home'].to_numpy()]
 
         # TODO Old: Define kmeans hyper param
-        for i in range(n_clusters):
+        for i in range(cluster_count):
             x_traj_list.append(df['distance_2_ip_' + str(i)].to_numpy())
         x_traj = torch.from_numpy(np.stack(x_traj_list).T).float()
 
@@ -268,4 +341,21 @@ class data_processing_util:
         new_metrics["positive_count"] = np.count_nonzero(new_metrics["positive_labeled"])
 
         return new_metrics
+    
+    @staticmethod
+    def interpret_shift_string(shift_string):
+        if type(shift_string) is str:
+            if str.count(shift_string, ":") > 0:
+                shift_string = str.split(shift_string, ":")
+                return (int(shift_string[0]), int(shift_string[1]))
+            else:
+                return (int(shift_string), 0)
+        elif type(shift_string) is tuple:
+            return shift_string
+        elif type(shift_string) is int:
+            return (shift_string, 0)
+        elif shift_string == None:
+            return None
+        else:
+            raise ValueError("Invalid shift string has been provided.")
 

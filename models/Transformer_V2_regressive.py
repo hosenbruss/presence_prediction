@@ -10,7 +10,7 @@ from .internal.model_util import model_util
 
 
 class Transformer_V2_regressive(pl.LightningModule):
-    def __init__(self, in_dim, weather_dim, input_dim_3, hidden_dim=10, training_mode="regressive", change_to_auto_regression=0.5, prediction_step_length=(0,10), prediction_total_length=1, pos_weight=1, use_optimizer="AdamW", optimizer_beta1=None, optimizer_beta2=None, weight_decay=None, fixed_learning_rate=0.001, log_LR=True, use_LR_scheduler=True, LR_scheduler_min=0.000000175, LR_scheduler_max=0.00007, LR_scheduler_convergence=0.000016, LR_increase_phase_percentage=0.05):
+    def __init__(self, in_dim, weather_dim, input_dim_3, hidden_dim=10, training_mode="regressive", change_to_auto_regression=0.5, prediction_step_length=(0,26), prediction_total_length=3, pos_weight=1, use_optimizer="AdamW", optimizer_beta1=None, optimizer_beta2=None, weight_decay=None, fixed_learning_rate=0.001, log_LR=True, use_LR_scheduler=True, LR_scheduler_min=0.000000175, LR_scheduler_max=0.00007, LR_scheduler_convergence=0.000016, LR_increase_phase_percentage=0.05):
         super(Transformer_V2_regressive, self).__init__()
         self.time2vec = Time2Vec(in_dim, hidden_dim)
         #self.time2vec=time2vec.Model(activation="sin",hidden_dim=hidden_dim)
@@ -45,7 +45,15 @@ class Transformer_V2_regressive(pl.LightningModule):
         if x_add == None: 
             x, x_add, label = x
 
-        # TODO: Possibly always use empty tensor or week day tensor or similar for decoder output?
+        # TODO:
+            # - Drop non-given values and (expand prediction window accordingly?)
+        # TODO: Alternative approaches:
+            # - Possibly always use empty tensor or week day tensor or similar for decoder output?
+            # - Only use masked decoder and always only use last produced element as step output
+            # - Use different types of inputs für decoder and encoder (e.g. only x for decoder, only x_add for encoder)
+            # - Only one prediction per training step
+            # - Standardize length of past? E.g. drop oldest part of the past after every prediction
+            # - fully connected layer between iterations?
 
         #print(f"Original shape: {x.size()}")
 
@@ -74,7 +82,7 @@ class Transformer_V2_regressive(pl.LightningModule):
         #print(f" SIZE BEFORE: {x.size()}")
         x = x.flatten(-3, -2)   # [batch, day x time, feature] or [day x time, feature]    
 
-        #print(f"DIMS: input {x.size()}, gold tokens {gold_token_x.size()}")
+        #print(f"DIMS: input {x.size()}, gold tokens {gold_token_x.size() if gold_token_x != None else 'None'}")
 
         # generate next token regressively
         transformer_prediction = None
@@ -85,13 +93,13 @@ class Transformer_V2_regressive(pl.LightningModule):
             last_step_output = x[..., -prediction_step:, :] # setting this once makes the transformer always use a decoder length of prediction_step
             # final output to be filled
             transformer_prediction = None #torch.empty([0] + x.size())
-            # generate source mask
-            src_mask = self.generate_custom_causal_mask(past.shape[-2], prediction_step, self.device)
-
             #print(f" Starting past/step size: {past.size()}/{last_step_output.size()}")
 
             step_counter = 0
             for index in range(math.ceil(prediction_horizon / prediction_step)):
+                # generate source mask
+                src_mask = self.generate_custom_causal_mask(past.shape[-2], prediction_step, self.device) # TODO: Move this inside loop
+
                 #src_mask = nn.Transformer.generate_square_subsequent_mask(past.shape[-2], self.device)
                 #tgt_mask = nn.Transformer.generate_square_subsequent_mask(last_step_output.shape[-2], self.device)
                 step_output = self.transformer(past, last_step_output, src_mask=src_mask, src_is_causal=True)
@@ -105,7 +113,6 @@ class Transformer_V2_regressive(pl.LightningModule):
                     last_step_output = gold_token_x[..., index*prediction_step:((index + 1) * prediction_step), :]
                     past = torch.cat((past, last_step_output))
                     
-
                 # remember all results for output
                 if transformer_prediction == None: transformer_prediction = step_output
                 else: transformer_prediction = torch.cat((transformer_prediction, step_output), -2)
@@ -170,8 +177,6 @@ class Transformer_V2_regressive(pl.LightningModule):
 
 
     def validation_step(self, batch, batch_idx):
-        raise ValueError("VAL!")
-
         x, x_add, target = batch
         pred = self(x, x_add)
 

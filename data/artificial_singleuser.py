@@ -75,14 +75,17 @@ class artificial_singleuser(data_procurer):
         home_coordinate = json_data[0]['coordinate']
         user_data = json_data[1]
 
-        # set timespan for prediction
+        # set latest date (used for testing only)
         prediction_end_date = None
         if kwargs.get("date", None) != None: prediction_end_date = datetime.date.fromisoformat(kwargs["date"])
-        if kwargs.get("days", None) != None: prediction_end_date += datetime.timedelta(days=kwargs["days"])
-        self.logger.info(f"Procuring data for given latest date: {prediction_end_date}.")
+        # procure extra dates (used for shift-based models only)
+        extra_days = None
+        if kwargs.get("extra", None) != None: extra_days = kwargs.get("days", None) - 1 if kwargs.get("days", None) != None else 0
+        # set extrapolation (used for predictions)
+        extrapolation = kwargs.get("extrapolate", None)
 
         # process data
-        training_data, validation_data = data_processing_util.process_user(home_coordinate, user_data, min_date=None, max_date=prediction_end_date, validation_split_percentage=kwargs.get("split", None))
+        training_data, validation_data = data_processing_util.process_user(home_coordinate, user_data, min_date=None, max_date=prediction_end_date, extra_days=extra_days, extrapolate_to=extrapolation, validation_split_percentage=kwargs.get("split", None))
         return [training_data, validation_data]
     
     
