@@ -555,7 +555,9 @@ class presence_prediction:
             else:
                 self.logger.info(f"Model does not support dynamic masking.")
 
-        prediction_length_max = prediction_length_max      # fixed for some models, choosable for other models, given in days
+
+        # determine test case variation parameters
+        prediction_length_max = prediction_length_max      
         prediction_length_step = prediction_length_step    
         prediction_length_variations = prediction_length_max/prediction_length_step
         assert prediction_length_variations == int(prediction_length_variations), "Maximum prediction length must be divisible by prediction length steps."
@@ -999,7 +1001,7 @@ class presence_prediction:
                     max_time = (daily_end_time - daily_start_time).total_seconds()
 
                     daytime_percentage = current_time / max_time
-                    prediction_start_slot_sanity_check = math.floor((prediction.size(1) - 1) * daytime_percentage) 
+                    prediction_start_slot_sanity_check = math.floor((prediction.size(1) - 1) * daytime_percentage) + 1
                     prediction_start_slot = (prediction.size(1) - dataset_metadata["missing_slots"]) % prediction.size(1)
                     slot_delta = abs(prediction_start_slot - prediction_start_slot_sanity_check)
                     
