@@ -9,6 +9,12 @@ class model_util:
 
     log_per_epoch = True            # wether logs are averaged per epoch. Lightning requires this to be True if checkpoints should represent the best result per Epoch.
 
+    model_data_cut_hparam = "data_cut"                              # a model's Lightning hyper parameter that holds information about batch-preprocessing. Some models may cut batches into two parts while trying to predict the second one. Given in days.
+    model_prediction_length_variable = "prediction_total_length"    # a model's attribute that determines the prediction length. If a model provides this attribute, it is assumed to support variable prediction lengths. Given in days.
+    model_prediction_step_length_variable = "prediction_step_length" 
+    model_mask_variable = "use_mask"                                # a model's attribute that determines which type of masking a model uses. Different models may implement different values for this variable.
+    model_pos_weight_function = "adjust_pos_weights"                # a model's function to adjust pos weights.
+
     @staticmethod
     def configure_logging(model: pl.LightningModule, log_lr=False, use_val_loop=None, use_testing_loop=None, use_prediction_loop=None):
         model.visual_metrics = dict()
@@ -110,7 +116,143 @@ class model_util:
         else: raise ValueError("Model used invalid metric type for logging.")
 
         return full_metric_string
-    
 
+    # --- potential model features --- 
+
+    @staticmethod
+    def get_model_custom_pos_weights_support(model):
+        if hasattr(model, model_util.model_pos_weight_function) and callable(getattr(model, model_util.model_pos_weight_function)):
+            return True
+        else:
+            return False
+
+    @staticmethod
+    def set_model_custom_pos_weights(model, pos_weights):
+        if hasattr(model, model_util.model_pos_weight_function) and callable(getattr(model, model_util.model_pos_weight_function)):
+            change_func = getattr(model, model_util.model_pos_weight_function)
+            change_func(pos_weights)
+        else:
+            raise RuntimeError("Model does not support the requested functionality.")
+
+
+    @staticmethod
+    def get_model_mask_support(model):
+        if hasattr(model, model_util.model_mask_variable):
+            return True
+        else:
+            return False
+
+    @staticmethod
+    def set_model_mask(model, mask_type):
+        if hasattr(model, model_util.model_mask_variable):
+            setattr(model, model_util.model_mask_variable, mask_type)
+        else:
+            raise RuntimeError("Model does not support the requested functionality.")
+
+    @staticmethod
+    def get_model_variable_prediction_length_support(model):
+        if hasattr(model, model_util.model_prediction_length_variable):
+            return True
+        else:
+            return False
+
+    @staticmethod
+    def set_model_prediction_length(model, prediction_length):
+        if hasattr(model, model_util.model_prediction_length_variable):
+            setattr(model, model_util.model_prediction_length_variable, prediction_length)
+        else:
+            raise RuntimeError("Model does not support the requested functionality.")
+    
+    @staticmethod
+    def get_model_prediction_step_length(model):
+        if hasattr(model, model_util.model_prediction_step_length_variable):
+            return getattr(model, model_util.model_prediction_step_length_variable)
+        else:
+            raise RuntimeError("Model does not support the requested functionality.")
+
+    @staticmethod
+    def get_model_data_cut(model):
+        data_cut_value = model.hparams.get(model_util.model_data_cut_hparam, None)
+        return data_cut_value
+
+
+    # --- functions for all models ---
+    @staticmethod
+    def standardize_output(output, sequence_length):
+        output_shape = output.shape
+        if output_shape[1] != sequence_length: # only occurs for obsolete flattening transformer
+            output = output.view(-1, sequence_length)
+        if output_shape[-1] == 1: # occurs for transformer based models
+            output = output.squeeze(-1)
+
+        return output
+    
+    @staticmethod
+    def cut_labels(output, labels, sequence_length, prediction_split_count):
+        if prediction_split_count > 1 and output.size(-2) != labels.size(-2): # occurs when performing multiple predictions for the same user for all models that return fewer output then inputs
+            import math
+            split_count = math.ceil(labels.size(-2)/sequence_length)
+            return_seq_len = prediction_split_count/split_count
+            assert return_seq_len == float(int(return_seq_len))
+            return_seq_len = int(return_seq_len)
+            new_label_tensor = None
+            for seq_index in range(0, split_count):
+                start_seq_index = -(seq_index*sequence_length) - return_seq_len
+                end_seq_index = -(seq_index*sequence_length)
+
+                i_partial_result = None
+                if end_seq_index == 0: i_partial_result = label_tensor[..., start_seq_index:, :]
+                else: i_partial_result = label_tensor[..., start_seq_index:end_seq_index:, :]
+
+                if new_label_tensor == None: new_label_tensor = i_partial_result
+                else: new_label_tensor = torch.cat((new_label_tensor, i_partial_result), -2)
+            
+            label_tensor = new_label_tensor
+            if label_tensor.size() != labels.size(): raise ValueError(f"Failed to adjust labels. New label shape: {label_tensor.size()}")
+        return output, labels
+
+
+    # --- test outputs
+
+    @staticmethod
+    def log_batch_test_label_full(batch_type, batch, batch_idx):
+        print(f" --- {batch_type} Batch {batch_idx} ---")
+        for seq_id in range(batch[-1].size(0)):
+            print(f"Sequence {seq_id}:")
+            for label_index, label_tensor in enumerate(batch[-1][seq_id].flatten(0, 1)):
+                print(f"Timeslot {label_index}:  {label_tensor.item()}")
+
+    @staticmethod
+    def log_batch_test_input_summary(batch_type, batch, batch_idx):
+        print(f" --- {batch_type} Batch {batch_idx} ---")
+        for seq_id in range(batch[0].size(0)):
+            user = batch[0][seq_id][-1][-1][1].item()
+            start = (batch[0][seq_id][0][0][0].item() / 2) + 1
+            end = (batch[0][seq_id][-1][-1][0].item() + 1) / 2
+            print(f"User {user} from {start} to {end}")
+
+    @staticmethod
+    def log_batch_test_nan_summary(batch_type, batch, batch_idx):
+        print(f" --- {batch_type} Batch {batch_idx} ---")
+        for seq_id in range(batch[-1].size(0)):
+            
+            first_input_index = None
+            first_input_value = None
+            first_label_index = None
+            first_label_value = None
+            for label_index, label_tensor in enumerate(batch[-1][seq_id].flatten(0, 1)):
+                if not torch.isnan(label_tensor): 
+                    first_label_index = label_index
+                    first_label_value = f"{label_tensor}"
+                    break
+
+            
+            for input_index, input_tensor in enumerate(batch[0][seq_id].flatten(0, 1)):
+                if torch.all(input_tensor != 0): 
+                    first_input_index = input_index
+                    first_input_value = f"{input_tensor}"
+                    break
+
+            print(f"First values for sequence {seq_id}:  {first_input_index} / {first_label_index} with values {first_input_value} / {first_label_value}")
         
     

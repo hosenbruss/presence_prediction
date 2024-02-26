@@ -28,7 +28,7 @@ class LSTM_V1_longmem(pl.LightningModule):
         self.LR_increase_phase_percentage = LR_increase_phase_percentage
 
         model_util.configure_logging(self, log_lr = self.log_LR)
-        self.save_hyperparameters() #untested
+        self.save_hyperparameters()
 
 
     def forward(self, x, x_add=None):

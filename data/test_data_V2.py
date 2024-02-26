@@ -33,7 +33,7 @@ class test_data_V2(dp):
                 torch.tensor(range(0, index*5, index))
             )
 
-            output.append((training_data, validation_data))
+            output.append([training_data, validation_data])
 
         return output
     

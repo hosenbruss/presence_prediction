@@ -11,16 +11,23 @@ from .internal.data_processing import data_processing_util
 class dynamic_singleuser(data_procurer):
 
     def _load(self, **kwargs) -> str:
-        user_internal_id = kwargs['user']
-        self.logger.info(f"Retrieving IDs for user {user_internal_id}.")
+        raw_data = None
+        # get data directly from arguments
+        if kwargs.get("user_home_coordinates", None) != None and kwargs.get("user_data", None):
+            raw_data = "[" +  kwargs["user_home_coordinates"] + "," + kwargs["user_data"] + "]"
+        # get data from HTTP source
+        else:
+            # get users internal ID
+            user_internal_id = kwargs['user']
+            self.logger.info(f"Retrieving IDs for user {user_internal_id}.")
 
-        # get user's IDs
-        user_ids = data_processing_util.get_user_by_id(user_internal_id)
-        self.logger.info(f"Retrieved user URL components: {user_ids.iloc[0][user_ids.columns[1]]}, {user_ids.iloc[0][user_ids.columns[2]]}.")
+            # get user's URL IDs
+            user_ids = data_processing_util.get_user_by_id(user_internal_id)
+            self.logger.info(f"Retrieved user URL components: {user_ids.iloc[0][user_ids.columns[1]]}, {user_ids.iloc[0][user_ids.columns[2]]}.")
 
-        # get raw data
-        raw_data = data_processing_util.load_user_data(user_ids.iloc[0][user_ids.columns[1]], user_ids.iloc[0][user_ids.columns[2]])
-        self.logger.info("Retrieved user data from URL.")
+            # get raw data
+            raw_data = data_processing_util.load_user_data(user_ids.iloc[0][user_ids.columns[1]], user_ids.iloc[0][user_ids.columns[2]])
+            self.logger.info("Retrieved user data from URL.")
 
         return raw_data
 

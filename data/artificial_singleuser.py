@@ -11,7 +11,7 @@ from .internal.artificial_data import artificial_data_util
 class artificial_singleuser(data_procurer):
     start_date = "2023-07-01"
     start_time = "08:00:00"
-    end_date = "2023-10-01"
+    end_date = "2023-11-01"
     end_time = "20:45:00"
     timeslots_per_day = 52
     used_weekdays = {0,1,2,3,4,5}

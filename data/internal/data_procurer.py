@@ -136,6 +136,11 @@ class data_procurer:
         else:
             raise TypeError("The data procurer has returned invalid data and is likely not implemented correctly. A data procurer's data processing must return a single list or a list of lists. These lists must contain a data set for training and optionally for validation.")
 
+        for processed_list in shifted_data_sets:
+            for set in processed_list: 
+                if None in data_processing_util.get_dataset_metadata(set):
+                   self.logger.critical("The data procurer did not generate full metadata.")
+
         # shift data
         shift = data_processing_util.interpret_shift_string(shift)
         if shift != None and shift != 0:
@@ -413,6 +418,7 @@ class data_procurer:
     The last tensor in every TensorDataSets is presumed to be the target output. Pass a Tensor filled with NaN values if there are no labels available.
     All previous tensors are presumed to be the input data for the model. Up to three inputs are usable.
     The first among the input tensors is presumed to be a future unknown time series. If a shift parameter is given when loading the data, the data procurer will automatically shift this tensor.
+    The Datasets should additionally provide metadata regarding the contained information. Refer to the function append_dataset_metadata(...) in the data_processing_util for information about required meta data.
     If the data_procurer only provides data for predictions, the validation DataSet is not used.
     If one does not want to provide validation data in general, the validation set may be replaced with None.
     """

@@ -45,7 +45,7 @@ class dynamic_multiuser(data_procurer):
             extrapolation = kwargs.get("extrapolate", None)
 
             # process data
-            user_datasets = data_processing_util.process_user(home_coordinate, user_data, min_date=None, max_date=None, extra_days=extra_days, extrapolate_to=extrapolation, validation_split_percentage=kwargs.get("split", None))
+            user_datasets = data_processing_util.process_user(home_coordinate, user_data, min_date=None, max_date=None, extra_days=extra_days, extrapolate_to=extrapolation, validation_split_percentage=kwargs.get("split", None), count_interpolation=True)
             all_datasets.append(user_datasets)
 
         return all_datasets
