@@ -947,7 +947,7 @@ class presence_prediction:
         self.logger.info(f"Standarized output to shape {prediction.shape}.")
 
         # cut results 
-        prediction = prediction[-prediction_length:] #TODO: add this to stanardization and only apply to TS models; test impact on evaluation)
+        prediction = prediction[-prediction_length:]        # add this to stanardization and only apply to TS models; test impact on evaluation?
 
         # perform post-processing on results if desired
         processed_prediction = prediction

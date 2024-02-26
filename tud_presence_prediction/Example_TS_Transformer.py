@@ -7,11 +7,12 @@ version = "0"                       # local trained version of the model; needed
 if action == "train":
 
     test_presence_prediction = presence_prediction(
-        model_file="Transformer_V2_regressive",
+        model_file="Transformer_V2_flatten",
         data_procurer_file = "dynamic_multiuser",
+        data_time_shift="1:0",      # ensure that one version of a model always uses the same shift for training, predictions, and evaluation
         batch_size=10,              # should be adapted to the accelerator
         sequence_size=[16,],        
-        stride_size=1,              
+        stride_size=8,              
 
         logging_mode="full",        # may be switched to "text" if image generation causes issues on servers
         extrapolation="none",       
@@ -23,14 +24,15 @@ if action == "train":
 elif action == "predict with download":
 
     test_presence_prediction = presence_prediction(
-        model_file="Transformer_V2_regressive",
-        data_procurer_file = "dynamic_singleuser",  
+        model_file="Transformer_V2_flatten",
+        data_procurer_file = "dynamic_singleuser",
+        data_time_shift="1:0",      
         sequence_size=[16,],
-        stride_size=1,
+        stride_size=8,
 
         extrapolation="now",        
         version=version,
-        days=3,                 
+        days=2,                 
 
         # users have to be defined in the discussed text file or environment variable and are then procured via HTTP
         user=5
@@ -41,14 +43,15 @@ elif action == "predict with download":
 elif action == "predict with local data":
 
     test_presence_prediction = presence_prediction(
-        model_file="Transformer_V2_regressive",
+        model_file="Transformer_V2_flatten",
         data_procurer_file = "dynamic_singleuser",
+        data_time_shift="1:0",
         sequence_size=[16,],
         stride_size=8,
 
-        extrapolation="now",        
+        extrapolation="now",
         version=version,
-        days=3,
+        days=2,
 
         # data below is purely exemplary
         user_home_coordinates='{"coordinate": [12298, 19260]}',
@@ -61,14 +64,15 @@ elif action == "predict with local data":
 elif action == "evaluate":
 
     test_presence_prediction = presence_prediction(
-        model_file="Transformer_V2_regressive",
+        model_file="Transformer_V2_flatten",
         data_procurer_file = "dynamic_multiuser",
+        data_time_shift="1:0",
         sequence_size=[16,],
-        stride_size=1,
+        stride_size=8,
 
         extrapolation="none", 
         version=version
-)
+    )
 
     # Exemplary settings: window_size_step=sequence_size, window_offset_step=1 (maximum variations), prediction_length_step=prediction_length_max=1 (must match time shift).
     test_presence_prediction.evaluate(window_size_step=16, window_offset_step=1, prediction_length_step=1, prediction_length_max=1)
