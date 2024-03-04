@@ -33,7 +33,7 @@ elif action == "predict with download":
         days=3,                 
 
         # users have to be defined in the discussed text file or environment variable and are then procured via HTTP
-        user=5
+        user=8
     )
 
     test_presence_prediction.predict()

@@ -203,7 +203,7 @@ class data_processing_util:
 
         # interpolate/extrapolate coordinates
         extrapolated_slots = 0
-        interpolated_percentage = None
+        interpolated_percentage = 0
         if interpolation != None:
             interpolation_area = "inside"
             if extrapolate_to == "last":
@@ -396,8 +396,8 @@ class data_processing_util:
         new_metrics["unlabeled"] = torch.isnan(dataset.tensors[-1])
         new_metrics["labeled_count"] = np.count_nonzero(~new_metrics["unlabeled"])
         new_metrics["unlabeled_count"] = np.count_nonzero(new_metrics["unlabeled"])
-        new_metrics["interpolated_percentage"] = dataset_metadata["interpolated_percentage"]
-        new_metrics["extrapolated_slots"] = dataset_metadata["extrapolated_slots"]
+        new_metrics["interpolated_percentage"] = dataset_metadata.get("interpolated_percentage", None) if dataset_metadata.get("interpolated_percentage", None) != None else 0
+        new_metrics["extrapolated_slots"] = dataset_metadata.get("extrapolated_slots", None) if dataset_metadata.get("extrapolated_slots", None) != None else 0
         new_metrics["total_label_fields_count"] = new_metrics["labeled_count"]  + new_metrics["unlabeled_count"] 
         new_metrics["positive_labeled"] = dataset.tensors[-1] == 1
         new_metrics["positive_count"] = np.count_nonzero(new_metrics["positive_labeled"])

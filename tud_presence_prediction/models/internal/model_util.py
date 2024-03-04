@@ -2,6 +2,8 @@ import torch
 import pytorch_lightning as pl
 
 from sklearn.metrics import precision_score, accuracy_score
+import numpy as np
+
 from helpers.profiling.time_profiling import TimeProfiler
 
 class model_util:
@@ -18,16 +20,14 @@ class model_util:
     @staticmethod
     def configure_logging(model: pl.LightningModule, log_lr=False, use_val_loop=None, use_testing_loop=None, use_prediction_loop=None):
         model.visual_metrics = dict()
-        model.visual_metrics["Training loss"] = []
-        model.visual_metrics["Training precision"] = []
-        model.visual_metrics["Training accuracy"] = []
         if log_lr: 
             model.visual_metrics["Learning rate"] = []
             model.graph_lr_multiplier = 1
 
-        if use_val_loop: model_util.enable_loop("val")
-        if use_testing_loop: model_util.enable_loop("test")
-        if use_prediction_loop: model_util.enable_loop("pred")
+        model_util.enable_loop(model, "train")
+        if use_val_loop: model_util.enable_loop(model, "val")
+        if use_testing_loop: model_util.enable_loop(model, "test")
+        if use_prediction_loop: model_util.enable_loop(model, "pred")
 
 
     @staticmethod
@@ -37,9 +37,9 @@ class model_util:
         filtered_numpy_target = binary_target.detach().cpu().numpy()
         filtered_numpy_binary_pred = binary_pred.detach().cpu().numpy()
 
-        precision = precision_score(filtered_numpy_target, filtered_numpy_binary_pred, zero_division=0)
+        precision = precision_score(filtered_numpy_target, filtered_numpy_binary_pred, zero_division=np.nan)
         accuracy = accuracy_score(filtered_numpy_target, filtered_numpy_binary_pred)
-
+        
         model.log(f'{metric_type}_loss', loss, on_epoch=model_util.log_per_epoch)
         model.log(f'{metric_type}_precision', precision, on_epoch=model_util.log_per_epoch)
         model.log(f'{metric_type}_accuracy', accuracy, on_epoch=model_util.log_per_epoch)

@@ -8,11 +8,11 @@ from .internal.data_procurer import data_procurer as dp
 
 class test_data_V3(dp):
 
-    days_per_user_min = 10
+    days_per_user_min = 30
     days_per_user_max = 90
     timeslots_per_day = 2
     user_count = 4
-    generate_validation_data = True
+    generate_validation_data = False
 
     def _load(self, **kwargs) -> str:
         return "Test"
@@ -48,7 +48,7 @@ class test_data_V3(dp):
             print(f"User {user_index} training input shape: {training_input.shape}")
             #print(f"User {user_index} training input data: {training_input}")
             print(f"User {user_index} training label shape: {training_label.shape}")
-            #print(f"User {user_index} training input data: {training_label}")
+            #print(f"User {user_index} training input data: {validation_label}")
 
         return output
     

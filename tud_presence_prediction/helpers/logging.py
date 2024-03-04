@@ -33,6 +33,18 @@ class logger(Callback):
     base_results_path = "training_results"
     default_metrics = ["Training loss", "Training precision", "Training accuracy", "Validation loss", "Validation precision", "Validation accuracy"]
 
+    # visual settings for generated graphs
+    beige_colors = ["#FFFFFF", "#eae5de", "#d0c7b6"]
+    blue_colors = ["#F8F9FA", "#DADCE0", "#BDC1C6", "#9AA0A6"] 
+    pink_colors = ["#f3dfee", "#f2bec6", "#e4a38c"]
+    # blue: # https://coolors.co/f8f9fa-e9ecef-dee2e6-ced4da-adb5bd-6c757d-495057-343a40-212529
+    # stronger blue: https://coolors.co/012a4a-013a63-01497c-014f86-2a6f97-2c7da0-468faf-61a5c2-89c2d9-a9d6e5
+    # green: https://coolors.co/d8f3dc-b7e4c7-95d5b2-74c69d-52b788-40916c-2d6a4f-1b4332-081c15
+    # brighter blue: https://coolors.co/edf2fb-e2eafc-d7e3fc-ccdbfd-c1d3fe-b6ccfe-abc4ff^
+    # gradients: https://mycolor.space/gradient?ori=to+right+top&hex=%23FFFFFF&hex2=%23C6B391&sub=1
+    line_styles = ["solid", (0, (1, 1)), (0, (5, 1)), (0, (1, 10))]
+    line_width = 2
+
     def __init__(self, mode, logging_directory=None, experiment_version=None, use_time_profiler=False):
         self.logging_directory = logging_directory
         self.current_experiment_version = experiment_version
@@ -93,7 +105,8 @@ class logger(Callback):
                 break
 
         # configure graph
-        plt.rcParams["axes.prop_cycle"] = cycler('color', ["#FFFFFF", "#D9ECF2", "#FFDEAD", "#FFC0B4", "#86b7cf", "#90A180", "#C9B0E7"])
+        #plt.rcParams["axes.prop_cycle"] = cycler('color', ["#FFFFFF", "#D9ECF2", "#FFDEAD", "#FFC0B4", "#86b7cf", "#90A180", "#C9B0E7", "#00BB2D", "#587246", "#354D73", "#5E2129", "#EC7C26"])
+        #plt.rcParams["axes.prop_cycle"] = cycler('color', ["#FFFFFF", "#f7f5f2", "#eae5de", "#ddd6ca", "#d0c7b6"])
         self.current_plot_figure = plt.figure(figsize=(14, 6))
         self.current_plot_dataloader = data_loader
         self.current_plot_ax = self.current_plot_figure.add_subplot(111, autoscale_on=True, ylim=(-0.05,1.05), xlim=(self.starting_epoch-1, self.starting_epoch + max_epochs))
@@ -132,11 +145,22 @@ class logger(Callback):
 
         last_metric_count = len(self.current_plot_lines)
 
+        train_metric_count = 0
+        val_metric_count = 0
         for graph_metric in lightning_model.visual_metrics:
+
+            metric_set_type = 0 if "training" in str(graph_metric).lower() else (1 if "validation" in str(graph_metric).lower() else 2)
+            metric_type = 0 if "precision" in str(graph_metric).lower() else (1 if "accuracy" in str(graph_metric).lower() else (2 if "loss" in str(graph_metric) else 3))
+            
+            metric_color = self.pink_colors[metric_type] if metric_set_type == 0 else (self.blue_colors[metric_type] if metric_set_type == 1 else "#000000")
+            metric_line_style = self.line_styles[metric_set_type]
+
+            if metric_set_type == 0: train_metric_count += 1
+            elif metric_set_type == 1: val_metric_count += 1
 
             # add new lines if model added new metric
             if graph_metric not in self.current_plot_lines:
-                new_plot, = self.current_plot_ax.plot([], [], lw=2, label=graph_metric, marker='o', markersize=3, markevery=(1, self.horizontal_grid_steps))
+                new_plot, = self.current_plot_ax.plot([], [], lw=self.line_width, label=graph_metric, marker='o', markersize=3, markevery=(1, self.horizontal_grid_steps), color=metric_color, linestyle=metric_line_style)
                 self.current_plot_lines[graph_metric] = new_plot
 
             used_metric_data = self.get_metric_averages(lightning_model, graph_metric)
@@ -226,18 +250,19 @@ class logger(Callback):
 
     def _decorate_line(self, drawn_line):
         n_lines = 8
-        diff_linewidth = 1.05
+        diff_linewidth = self.line_width/2 # 1.05
         alpha_value = 0.03
+        original_color = matplotlib.colors.to_rgb(drawn_line.get_color())
 
         for n in range(1, n_lines+1):
             new_deco_plot, = self.current_plot_ax.plot(
                 drawn_line.get_xdata(True),
                 drawn_line.get_ydata(True),
                 #marker='o',
-                linewidth=2+(diff_linewidth*n),
+                linewidth=self.line_width+(diff_linewidth*n),
                 alpha=alpha_value,
                 #legend=False,
-                color=drawn_line.get_color()
+                color=tuple([min(1, color_component * (1.1**n)) for color_component in original_color])
             )
             self.current_decorations.append(new_deco_plot)
 
@@ -299,11 +324,11 @@ class logger(Callback):
         # if there is more data than epochs, assume the data is given per training step and must be averaged per epoch
         if len(used_metric_data) > (lightning_model.current_epoch + 1):
             #used_metric_data_format1 = [np.mean(i_graph_metric_data[i:i + batches_per_epoch]) for i in range(0, len(i_graph_metric_data), batches_per_epoch)]
-            used_metric_data = [np.mean(metric_data[i:i + data_per_epoch]) for i in range(extra_data, len(metric_data), data_per_epoch)]
+            used_metric_data = [np.nanmean(metric_data[i:i + data_per_epoch]) for i in range(extra_data, len(metric_data), data_per_epoch)]
 
         # prepend metric data that wasn't given per epoch
         if extra_data != 0:
-            used_metric_data = [np.mean(metric_data[0:extra_data])] + used_metric_data
+            used_metric_data = [np.nanmean(metric_data[0:extra_data])] + used_metric_data
         else:
             used_metric_data = [None] + used_metric_data
 

@@ -138,7 +138,7 @@ class data_procurer:
 
         for processed_list in shifted_data_sets:
             for set in processed_list: 
-                if None in data_processing_util.get_dataset_metadata(set):
+                if set != None and None in data_processing_util.get_dataset_metadata(set).values():
                    self.logger.critical("The data procurer did not generate full metadata.")
 
         # shift data

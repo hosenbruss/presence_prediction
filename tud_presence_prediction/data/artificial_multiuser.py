@@ -12,7 +12,7 @@ from .internal.artificial_data import artificial_data_util
 
 
 class artificial_multiuser(data_procurer):
-    user_count = 20
+    user_count = 10
     start_date = "2023-07-01"
     start_time = "08:00:00"
     end_date = "2023-11-01"
@@ -85,7 +85,7 @@ class artificial_multiuser(data_procurer):
             extrapolation = kwargs.get("extrapolate", None)
 
             # process data
-            user_datasets = data_processing_util.process_user(home_coordinate, user_data, min_date=None, max_date=None, extra_days=extra_days, extrapolate_to=extrapolation, validation_split_percentage=kwargs.get("split", None))
+            user_datasets = data_processing_util.process_user(home_coordinate, user_data, min_date=None, max_date=None, extra_days=extra_days, extrapolate_to=extrapolation, validation_split_percentage=kwargs.get("split", None), count_interpolation=True)
             all_datasets.append(user_datasets)
 
         return all_datasets

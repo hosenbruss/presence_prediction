@@ -26,6 +26,14 @@ from models.internal.model_util import model_util
 
 
 class presence_prediction:
+    """
+    This class represents the entry point for all functionality offered by this project. One presence prediction instance should be initialized for one task. 
+    
+    A presence prediction combines the data provided by a given data procurer and a Lightning module representing a PyTorch model. 
+
+    
+    """
+
     # command line arguments
     default_model_file = "LSTM_V1_longmem"          # python file within the 'models' directory, containing a lightning module.
     default_data_procurer_file = "dynamic_multiuser"# python file within the 'data' directory, containing a data_procurer.
@@ -100,29 +108,52 @@ class presence_prediction:
         self.logger = helpers.logging.logger(self.logging_mode, use_time_profiler=self.log_timings)
 
         # set up checkpoints
+        checkpoints = []
         tl_checkpoint_callback = ModelCheckpoint(
-            filename="{epoch:0>7}-best_loss_ckpt-{train_loss:.2f}",
+            filename="training-{epoch:0>7}-best_loss_ckpt-{train_loss:.2f}",
             every_n_epochs=1,
             monitor='train_loss', 
             mode='min'
         ) 
         ta_checkpoint_callback = ModelCheckpoint(
-            filename="{epoch:0>7}-best_acc_ckpt-{train_accuracy:.2f}",
+            filename="training-{epoch:0>7}-best_acc_ckpt-{train_accuracy:.2f}",
             every_n_epochs=1,
             monitor='train_accuracy', 
             mode='max'
         ) 
         tp_checkpoint_callback = ModelCheckpoint(
-            filename="{epoch:0>7}-best_prec_ckpt-{train_precision:.2f}",
+            filename="training-{epoch:0>7}-best_prec_ckpt-{train_precision:.2f}",
             every_n_epochs=1,
             monitor='train_precision', 
             mode='max'
         ) 
+        checkpoints.extend((tl_checkpoint_callback, ta_checkpoint_callback, tp_checkpoint_callback))
+        if self.split != None and float(self.split) > 0:
+            vl_checkpoint_callback = ModelCheckpoint(
+                filename="validation-{epoch:0>7}-best_loss_ckpt-{val_loss:.2f}",
+                every_n_epochs=1,
+                monitor='val_loss', 
+                mode='min'
+            ) 
+            va_checkpoint_callback = ModelCheckpoint(
+                filename="validation-{epoch:0>7}-best_acc_ckpt-{val_accuracy:.2f}",
+                every_n_epochs=1,
+                monitor='val_accuracy', 
+                mode='max'
+            ) 
+            vp_checkpoint_callback = ModelCheckpoint(
+                filename="validation-{epoch:0>7}-best_prec_ckpt-{val_precision:.2f}",
+                every_n_epochs=1,
+                monitor='val_precision', 
+                mode='max'
+            )
+            checkpoints.extend((vl_checkpoint_callback, va_checkpoint_callback, vp_checkpoint_callback))
         last_checkpoint_callback = ModelCheckpoint(
             filename="conclusion-{epoch:0>7}",
             every_n_epochs=1,
             monitor=None
         ) 
+        checkpoints.append(last_checkpoint_callback)
 
         # ensure reproducability of results
         if self.deterministic == True: pl.seed_everything(2, workers=True)
@@ -132,7 +163,7 @@ class presence_prediction:
 
         # initialize trainer (done early for logging and device selection)
         if not os.path.exists(self.log_base_directory): os.makedirs(self.log_base_directory)
-        self.trainer = pl.Trainer(profiler=self.lightning_profiler_mode, enable_progress_bar=True, deterministic=self.deterministic, max_epochs=self.epochs + 1, log_every_n_steps=1, accelerator=self.accelerator, devices="auto", default_root_dir=self.log_base_directory, callbacks=[tl_checkpoint_callback, ta_checkpoint_callback, tp_checkpoint_callback, last_checkpoint_callback, self.logger, lr_monitor], logger=CSVLogger(save_dir=self.log_base_directory), num_sanity_val_steps=-1)
+        self.trainer = pl.Trainer(profiler=self.lightning_profiler_mode, enable_progress_bar=True, deterministic=self.deterministic, max_epochs=self.epochs + 1, log_every_n_steps=1, accelerator=self.accelerator, devices="auto", default_root_dir=self.log_base_directory, callbacks=[*checkpoints, self.logger, lr_monitor], logger=CSVLogger(save_dir=self.log_base_directory), num_sanity_val_steps=-1)
         self.log_directory = self.trainer.logger.log_dir
         self.logger.set_experiment_info(self.log_directory, self.trainer.logger.version, self.model_file, self.data_procurer_file, self.data_from_storage)
         
@@ -153,7 +184,7 @@ class presence_prediction:
         self.logger.info(f"Date parameter for data procurement: '{self.date}'" + (" was given. " if date is not None else " was used by default."))
         self.logger.info(f"Days parameter for data procurement: '{self.days}'" + (" was given. " if days is not None else " was used by default."))
         self.logger.info(f"User home coordinates for data procurement: coordinates" + (" were given. " if user_home_coordinates is not None else " were not given."))
-        self.logger.info(f"User data for data procurement: data" + (" was given. " if user_data is not None else " were not given."))
+        self.logger.info(f"User data for data procurement: data" + (" was given. " if user_data is not None else " was not given."))
         self.logger.info(f"Extrapolate parameter for data procurement: '{self.extrapolation}'" + (" was given. " if extrapolation is not None else " was used by default."))
         self.logger.info(f"Split parameter for data procurement: '{self.split}'" + (" was given. " if split is not None else " was used by default."))
         self.logger.info(f"Batch size: '{self.batch_size}'" + (" was given. " if batch_size is not None else " was used by default."))
@@ -227,6 +258,8 @@ class presence_prediction:
         warnings.filterwarnings("ignore", ".*does not have many workers.*")
         warnings.filterwarnings("ignore", ".*Experiment logs directory.*")
         warnings.filterwarnings("ignore", ".*You defined a `validation_step` but have no `val_dataloader`.*")
+        warnings.filterwarnings("ignore", ".*mean of empty slice.*")
+        
         
 
     
@@ -454,7 +487,7 @@ class presence_prediction:
         return self.logger.logging_directory
 
 
-    def evaluate(self, window_size_step=16, window_offset_step=1, prediction_length_step=1, prediction_length_max=3, prediction_settings={"post_processing": "binary cutoff", "post_processing_threshold": 0.5, "adjust_data_length": True, "prioritize_padding": True}, evaluation_split="training", force_mask=False, user_treshold=0.7, graph_types=(1,2,3), draw_vertical_contours=True, draw_horizontal_contours=False, use_colormap=True, save_video=True, save_image=True, show_live=True):
+    def evaluate(self, window_size_step=16, window_offset_step=1, prediction_length_step=1, prediction_length_max=5, prediction_settings={"post_processing": "binary percentage cutoff", "post_processing_threshold": 0.6, "adjust_data_length": True, "prioritize_padding": True}, force_mask=False, evaluation_split="training", equalize_user_representation=True, user_treshold=0.5, graph_types=(1,2,3), draw_vertical_contours=True, draw_horizontal_contours=False, use_colormap=True, save_video=True, save_image=True, show_live=True):
         """ 
         Evaluates a trained models performance by varying inputs across multiple dimensions while performing predicitons. Generates multiple 3D graphs to visualize the dependency of accuarcy and precision upon two input dimensions at a time.
 
@@ -469,10 +502,12 @@ class presence_prediction:
                 The desired maximum prediction length in days. Important: For shift-based models the predictable time span is fixed. This function must be called with the correct parameters to ensure validity of results. If a model has been trained on a 1-day time shift, then the evaluation must have a maximum prediction length of 1 and a prediction length step size of 1.
             prediction_settings (dict):
                 A dict containing settings to be passed to the prediction function used internally for every test case. Refer to 'presence_prediction.predict()' to see a list of relevant settings.
-            evaluation_split (str):
-                A string containing the type of dataset that should be evaluated. Supported values are "training", "validation" and "training and validation". Splits are determined by the split parameter for the data procurer.
             force_mask (string):
                 Tries to force a certain type of masking on models that use masks and offer an option to change it. The valid values depend on the used model. A None-type value will force the model to use no masks. Setting this to False will not cause any changes and the model will use it's default value (recommended).
+            evaluation_split (str):
+                A string containing the type of dataset that should be evaluated. Supported values are "training", "validation" and "training and validation". Splits are determined by the split parameter for the data procurer.
+            equalize_user_representation (bool):
+                If set to True, the maximum number of test cases is determined by the size of the smallest dataset, thereby ensuring that all datasets have equal representation since all test cases are generated for all datasets. If set to False, all test cases suitable for the largest dataset are used, thereby maximizing the amount of test cases but generating an inconsistent amount of results for each dataset as tests on larger offsets can only be performed on the largest user.
             user_treshold (float): 
                 The amount of data a dataset must have to be used for evaluation. Accepts values from 0 to 1 which represent the fraction of the procured data's average length in days. If the average user has a length of 100 days and this is set to 0.5, then user data with a length of less than 50 will be ignored.
             graph_types (list[int]):
@@ -506,7 +541,7 @@ class presence_prediction:
         original_set_count = 0
         total_length = 0
 
-        # accumalte test data and send it to the correct device
+        # accumulate test data and send it to the correct device
         for user_index in range(len(self.datasets)):
             for dataset_type in range(len(self.datasets[user_index])):
                 if self.datasets[user_index][dataset_type] == None: continue
@@ -514,14 +549,13 @@ class presence_prediction:
                 if dataset_type == 1 and "validation" not in evaluation_split: continue
                 self.datasets[user_index][dataset_type].tensors = tuple(subtensor.to(self.used_accelerator) for subtensor in self.datasets[user_index][dataset_type].tensors)
 
-                new_len = len(self.datasets[user_index][dataset_type])
-                if new_len != 0: 
+                ds_len = len(self.datasets[user_index][dataset_type])
+                if ds_len != 0: 
                     test_datasets.append(self.datasets[user_index][dataset_type])
                     original_set_count += 1
-                    total_length += new_len
+                    total_length += ds_len
 
-        if len(test_datasets) == 0:
-            raise ValueError("No test datasets matching the requested parameters were procured.")
+        assert len(test_datasets) > 0, "No datasets of the requested catergory have been procured."
 
         # remove users who's datasets are too short as they restrict the available space for offset shifts and as larger sets will have too much of an impact on the results
         if user_treshold != 0 and user_treshold != None:
@@ -537,6 +571,12 @@ class presence_prediction:
             test_datasets = fitting_user_collection
             
             self.logger.info(f"Removed {previous_user_count - len(test_datasets)} datasets.")
+
+        assert len(test_datasets) > 0, "No datasets matching the requested criteria have been procured."
+
+        # get dataset lenghts to determine possible test cases later
+        test_dataset_lengths = [len(dataset) for dataset in test_datasets]
+        max_dataset_size = min(test_dataset_lengths) if equalize_user_representation == True else max(test_dataset_lengths) # either use smallest or largest dataset as the limiting factor
 
         # determine if model supports predictions of variable length
         variable_prediction_length_support = model_util.get_model_variable_prediction_length_support(self.model)    
@@ -570,7 +610,7 @@ class presence_prediction:
         assert input_data_cut == None or window_size_step > input_data_cut, "Step size for window size variations must be greater than maximum prediction lenght for regressive models."
         window_size_variations = int(window_size_variations)
 
-        window_offset_max = (min([len(dataset) for dataset in test_datasets]) - window_size_max) - (prediction_length_max if label_offset == True else 0) # could be set to max(...) to utilize as much data as possible, but larger datasets will have a stronger impact on the results and the offset evaluation becomes ambivalent as larger offsets are only possible for larger datasets
+        window_offset_max = (max_dataset_size - window_size_max) - (prediction_length_max if label_offset == True else 0) # could be set to max(...) to utilize as much data as possible, but larger datasets will have a stronger impact on the results and the offset evaluation becomes ambivalent as larger offsets are only possible for larger datasets
         window_offset_max = window_offset_max - (window_offset_max % window_offset_step)
         window_offset_step = window_offset_step
         window_offset_variations = (window_offset_max/window_offset_step) + 1
@@ -869,13 +909,13 @@ class presence_prediction:
 
         # get start date
         start_date = date.fromisoformat(str(self.date)) if self.date != None else (date.today() if self.extrapolation == "now" else None)
-        self.logger.info(f"Predicting starting from {start_date}.")
+        self.logger.info(f"Prediction starting from {start_date}.")
         if start_date == None and processed_input_data_overwrite == None:
             raise ValueError("No prediction date has been provided.")
     
         # get desired prediction length
         prediction_length = self.days if prediction_length_overwrite == None else prediction_length_overwrite # overwrite is used for evaluation calls only
-        self.logger.info(f"Predicting the next {prediction_length} days.")
+        self.logger.info(f"Predicting the {prediction_length} days.")
         if prediction_length == None:
             raise ValueError("No prediction length has been provided.")
 
@@ -896,14 +936,15 @@ class presence_prediction:
                 self.logger.critical("Warning: Performing prediction of variable length with a time shift.") # this may be a viable scenario in the future if models are implemented that support variable prediction length while still using time-shifts. Currently all models only use either one.
 
         # get full user data
-        full_user_data = self.datasets[0][0] if processed_input_data_overwrite == None else processed_input_data_overwrite # overwrite is used for evaluation calls only
-        max_user_data_length = len(full_user_data)
+        user_data_set = self.datasets[0][0]
+        full_user_data = user_data_set[:][0:-1] if processed_input_data_overwrite == None else processed_input_data_overwrite[0:-1] # overwrite is used for evaluation calls only
+        max_user_data_length = len(full_user_data[0])
         self.logger.info(f"Original user data size: {max_user_data_length} days.")
 
         # check amount of necessary extrapolation as higher amounts indicate outdated user data. Prediction quality may decline rapidly when data is outdated as the model learns to pay signficiant amounts of attention to recent coordinates as they are always available during training.
-        dataset_metadata = data_processing_util.get_dataset_metadata(full_user_data)
-        if dataset_metadata["extrapolated_slots"]: 
-            self.logger.info(f"Extrapolated {int(full_user_data.extrapolated_slots)} time slots.")
+        dataset_metadata = data_processing_util.get_dataset_metadata(user_data_set)
+        if dataset_metadata["extrapolated_slots"] != None: 
+            self.logger.info(f"Extrapolated {int(dataset_metadata['extrapolated_slots'])} time slots.")
 
         # get appropriate user data slice; data may be cut to fit into smaller categories or padded to fit into larger categories for sequence sizes the model has explicitly been trained on in order to improve results
         self.sequence_size.sort(reverse=True)
@@ -924,7 +965,7 @@ class presence_prediction:
             else: desired_input_length = possible_sequence_sizes[largest_containing_size_index]
 
         # cut user data to maximum length and discard labels
-        input_data = full_user_data[-desired_input_length:][0:-1]
+        input_data = tuple([full_user_data_tensor[-desired_input_length:] for full_user_data_tensor in full_user_data])
         self.logger.info(f"Using {len(input_data[0])} days of user input data (category {desired_input_length} with {used_data_cut * -1} adjustment).")
         
         # potentially add padding
@@ -947,6 +988,10 @@ class presence_prediction:
         # adjust output to consistent format (different models may yield different formats and timespans)
         prediction = model_util.standardize_output(prediction, input_data[0].size(1))
         self.logger.info(f"Standarized output to shape {prediction.shape}.")
+
+        # sanity check prediction results
+        if prediction.size(0) != input_data[0].size(0) and prediction.size(0) != prediction_length:
+            raise RuntimeError("Unexpected prediction results.")
 
         # cut results 
         prediction = prediction[-prediction_length:]        # add this to stanardization and only apply to TS models; test impact on evaluation?
@@ -1001,8 +1046,9 @@ class presence_prediction:
                     max_time = (daily_end_time - daily_start_time).total_seconds()
 
                     daytime_percentage = current_time / max_time
-                    prediction_start_slot_sanity_check = math.floor((prediction.size(1) - 1) * daytime_percentage) + 1
-                    prediction_start_slot = (prediction.size(1) - dataset_metadata["missing_slots"]) % prediction.size(1)
+                    prediction_start_slot_sanity_check = math.floor((prediction.size(1) - 1) * daytime_percentage) + 1 # TODO: Better concept to standardize results across models. This will yield different results for prediction between 20:45-23:59 and 00:01-8:00, but other check will not
+                    #prediction_start_slot = (prediction.size(1) - dataset_metadata["missing_slots"]) % prediction.size(1) 
+                    prediction_start_slot = prediction_start_slot_sanity_check
                     slot_delta = abs(prediction_start_slot - prediction_start_slot_sanity_check)
                     
                     if slot_delta > 1:
