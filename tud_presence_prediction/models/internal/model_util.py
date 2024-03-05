@@ -4,9 +4,13 @@ import pytorch_lightning as pl
 from sklearn.metrics import precision_score, accuracy_score
 import numpy as np
 
-from helpers.profiling.time_profiling import TimeProfiler
-
 class model_util:
+    """
+    Provides two types of model related functionality:
+        - Functions used by by models internally, standardizing commonly needed features, such as tracking of desired metrics and configuring optimizers and learning rate schedulers
+        - Functions used externally to gather information about models or to interact with models, such as setting their desired prediction horizon, setting the used type of masking or setting the used pos_weight values for loss calculation
+    """
+
     batch_count_per_epoch = None    # must be set externally to determine LR curve. If this is not set but a LR scheduler is used that requires this, an error is raised.
 
     log_per_epoch = True            # wether logs are averaged per epoch. Lightning requires this to be True if checkpoints should represent the best result per Epoch.

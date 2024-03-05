@@ -7,9 +7,15 @@ from sklearn.metrics import precision_score, accuracy_score
 from helpers.profiling.time_profiling import TimeProfiler
 from .internal.model_util import model_util
 
-# Expects data of type (input, input, label)
-# Expects parameters of type (input, input)
 class LSTM_V1_longmem_batch(pl.LightningModule):
+    """
+    A LSTM based model capable of performing predictions on a fixed prediction horizon.
+    The given data must be time-shifted within the Tensors containing the features which are not available in the future ("future unknowns").
+    The prediction horizon is implicitly defined by the shift within the data.
+
+    Based on the paper "PewLSTM: Periodic LSTM with Weather-Aware Gating Mechanism for Parking Behavior Prediction", which extends the common LSTM's initial gating mechanism to allow for better capturing of periodic patterns.
+
+    """
     def __init__(self, in_dim, weather_dim, input_dim_3, hidden_dim=10, window_size=1, pos_weight=1, use_optimizer="Adamax", fixed_learning_rate=0.001, log_LR=True, use_LR_scheduler=True, LR_scheduler_min=0.02, LR_scheduler_max=0.04, LR_scheduler_convergence=0.005, LR_increase_phase_percentage=0.6, optimizer_beta1=0.51, optimizer_beta2=0.999):
         super(LSTM_V1_longmem_batch, self).__init__()
         self.lstm = Pew_LSTM_longmem_batch(in_dim=in_dim, hidden_dim=hidden_dim, weather_dim=weather_dim, window_size=window_size)

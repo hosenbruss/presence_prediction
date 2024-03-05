@@ -9,7 +9,36 @@ from helpers.profiling.time_profiling import TimeProfiler
 
 
 class Transformer_V2_regressive(pl.LightningModule):
+    """
+    A transformer-based model capable of performing regressive predictions of variable length. 
+    It effectively attempts to first continue a given time series and to then generate values indicating the likelyhood of presences within the returned timeslots.
+    
+    During training time, this model separetes the last day(s) of each input sequence and attempts to predict them. 
+    Its parameters determine the used regressive method(s), prediction step size, total prediction length and masking. All of these may have a strong impact on training results.
+
+    During prediction time, functions provided by the 'model_util.py' file may be used to set this models desired prediction length. Other parameters will be loaded from the checkpoint generated during training.
+    """
+
     def __init__(self, in_dim, weather_dim, input_dim_3, hidden_dim=10, training_mode="auto-regressive", change_to_auto_regression=-1, prediction_step_length=(0,26), prediction_total_length=1, use_mask="custom step", pos_weight=1, use_optimizer="AdamW", optimizer_beta1=None, optimizer_beta2=None, weight_decay=None, fixed_learning_rate=0.001, log_LR=True, use_LR_scheduler=True, LR_scheduler_min=0.000000175, LR_scheduler_max=0.00009, LR_scheduler_convergence=0.000016, LR_increase_phase_percentage=0.05):
+        """
+        Initializes the model with the given parameters.
+
+        Args:
+            training_mode (str):
+                Defines the mode used for multiple internal predictions to accumelate a complete prediction of a desired length. Available values:
+                    "auto-regressive":  Following predictions are performed based on the models last outputs. Also known as "free-running". This mode is always used for productive predictions.
+                    "regressive":       Following predictions are performed based on given ground-truth values. Also known as "teacher forcing". This may speed up the training initially. This mode can only be used for training.
+            change_to_auto_regression (float or int):
+                If set to -1, only the given training mode is used. If set to a value between 0 and 1, the training loop will switch to the auto-regressive mode after the given percentage of epochs has passed, relative to the given total amount of epochs within the Lightning trainer.
+            prediction_step_length (tuple[int]):
+                Defines the internally used prediction length for one prediction, given as (days, timeslots). Multiple of these predictions will be performed to generate one full prediction of the given total length, if neccessary.         
+            use_mask (str):
+                Defines the mask to be used by the transformer. Available values:
+                    None:           No mask is used
+                    "subsequent":   Torch's default subsequent mask is used. The masking is generated in steps of one timeslot. Each timeslot may only attent to any previous timeslot. 
+                    "custom step":  A custom masking. It is generated dynamically to fit the "prediction_step_length" parameter. The amount of masking is reduced. Each timeslot is allowed to attend to any previous timeslot and all timeslots within one step size.
+        """
+        
         super(Transformer_V2_regressive, self).__init__()
         self.time2vec = Time2Vec(in_dim, hidden_dim)
         #self.time2vec=time2vec.Model(activation="sin",hidden_dim=hidden_dim)

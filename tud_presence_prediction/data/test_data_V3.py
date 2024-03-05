@@ -7,6 +7,13 @@ from .internal.data_procurer import data_procurer as dp
 
 
 class test_data_V3(dp):
+    """
+    A data procurer subclass meant for trivial training analysis. 
+
+    Simply generates tensors filled with numbers indiciating the position of each timeslot and a user ID.
+    Can be useful the observe and test variation generation and batch generation performed by the training preperation on data retrieved by data procurers.
+    When logging the contents of each batch, e.g. by using the test logging functions within the model_util.py file, one can ensure that the expected variations and batches are created by inspecting the timeslot index and user index for all sequences in each training step.
+    """
 
     days_per_user_min = 30
     days_per_user_max = 90

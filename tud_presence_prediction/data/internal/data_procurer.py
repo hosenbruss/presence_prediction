@@ -12,6 +12,19 @@ from .data_processing import data_processing_util
 
 
 class data_procurer: 
+    """
+    A data_procurer represents a standardized way to procure data for this project. This base class implements functionality used by all data_procurer subclasses but should never be used directly.
+    
+    The functions "_load()", "_process()" and optionally "_set_data_headers()" should be overwritten by all subclasses. 
+    Their respective documentation contains information about the desired return values.
+
+    A subclass additionally inherits methods from this base class which will be used externally. 
+    For example, every subclass will automatically offer the "load()" method implemented within this class which internally calls _load(), but also takes care of using the offline storage features and console logging.
+
+    Additionally, this class offers automatic time-shifting functionality and offline storage features for all properly defined subclasses adhering to the defined standards.
+
+    """
+
     local_data_directory = "data" + path.sep + "local_data"
     raw_filename_suffix = "raw"
     processed_filename_suffix = "processed"
@@ -402,35 +415,40 @@ class data_procurer:
 
 
     
-    """
-    This function must be implemented by every data_procurer sub-class. It must retrieve raw data in a string format. 
-    This data may automatically be stored and retrieved locally depending on the data procurers arguments.
-    If the string is in JSON format, an additional CSV-file may be created for manual inspection upon every new live procurement depending on the data procurers arguments.
-    """
+
+
     def _load(self, **kwargs) -> str: 
+        """
+        This function must be implemented by every data_procurer sub-class. It must retrieve raw data in a string format. 
+        This data may automatically be stored and retrieved locally depending on the data procurers arguments.
+        If the string is in JSON format, an additional CSV-file may be created for manual inspection upon every new live procurement depending on the data procurers arguments.
+        """
         raise NotImplementedError("The specified data procurer does not implement the neccessary function '_load'.")
     
-    """
-    This function must be implemented by every data_procurer sub-class. It must process the given string data. 
-    The training and validation data must each be given as TensorDatasets. They must be returned as a list containing both elements.
-    Optionally, that list may be contained in another list to utilize multiple datasets that will be used sequentially for training within one epoch.
 
-    The last tensor in every TensorDataSets is presumed to be the target output. Pass a Tensor filled with NaN values if there are no labels available.
-    All previous tensors are presumed to be the input data for the model. Up to three inputs are usable.
-    The first among the input tensors is presumed to be a future unknown time series. If a shift parameter is given when loading the data, the data procurer will automatically shift this tensor.
-    The Datasets should additionally provide metadata regarding the contained information. Refer to the function append_dataset_metadata(...) in the data_processing_util for information about required meta data.
-    If the data_procurer only provides data for predictions, the validation DataSet is not used.
-    If one does not want to provide validation data in general, the validation set may be replaced with None.
-    """
+    
     def _process(self, loaded_raw_data, **kwargs) -> list[list[TensorDataset, TensorDataset]]: 
+        """
+        This function must be implemented by every data_procurer sub-class. It must process the given string data. 
+        The training and validation data must each be given as TensorDatasets. They must be returned as a list containing both elements.
+        Optionally, that list may be contained in another list to utilize multiple datasets that will be used sequentially for training within one epoch.
+
+        The last tensor in every TensorDataSets is presumed to be the target output. Pass a Tensor filled with NaN values if there are no labels available.
+        All previous tensors are presumed to be the input data for the model. Up to three inputs are usable.
+        The first among the input tensors is presumed to be a future unknown time series. If a shift parameter is given when loading the data, the data procurer will automatically shift this tensor.
+        The Datasets should additionally provide metadata regarding the contained information. Refer to the function append_dataset_metadata(...) in the data_processing_util for information about required meta data.
+        If the data_procurer only provides data for predictions, the validation DataSet is not used.
+        If one does not want to provide validation data in general, the validation set may be replaced with None.
+        """
         raise NotImplementedError("The specified data procurer does not implement the neccessary function '_process'.")
     
-    """
-    This function may optionally be implemented to describe the data contained in the DataSets provided by '_process()'. 
-    It is exclusively used to create .CSV files for human readability. 
-    Column headers for the CSV file as well as the desired 2D shape of the data is deducted from the functions return values. 
-    """
+
     def _set_data_headers(self) -> list[list[str]]:
+        """
+        This function may optionally be implemented to describe the data contained in the DataSets provided by '_process()'. 
+        It is exclusively used to create .CSV files for human readability. 
+        Column headers for the CSV file as well as the desired 2D shape of the data is deducted from the functions return values. 
+        """
         return None
     
     

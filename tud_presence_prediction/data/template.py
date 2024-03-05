@@ -9,6 +9,10 @@ from torch.utils.data import TensorDataset
 from .internal.data_procurer import data_procurer as dp
 
 class template(dp):
+    """
+    An empty data procurer subclass serving as an example on how to define a custom data procurer. May also serve as a boilerplate.
+    """
+
     def _load(self, **kwargs) -> str:
         text_data = ""
 

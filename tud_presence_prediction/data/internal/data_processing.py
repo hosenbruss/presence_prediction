@@ -16,6 +16,18 @@ from .crawler.interest_point.load_ip_data import get_ip_frame
 
 
 class data_processing_util:
+    """
+    Offers a variety of data-related functionality.
+
+    Data procurers may use methods provided by this class to load and process user data. 
+    The process_user function offers a large amount of parameters to be used by different data procurers.
+
+    Additionally, the general functionality to be used from any point within the project is provided, such as standardized padding generation or analyzing and logging dataset metrics.
+    
+    Class variables define specific information neccessary for this class to function properly. This information is ultimately defined by the productive environment and may change in the future.
+    """
+
+
     test_mode = False
     user_id_columns = ["internal_user_id", "webhook_user_id", "webhook_home_id"]
     user_file_path = "data/users/ids.txt"
@@ -25,18 +37,28 @@ class data_processing_util:
 
     @staticmethod
     def get_all_users():
+        """
+        Returns a list of all available user IDs and URL information. User IDs will be retrieved from the environment variable defined above. 
+        If that variable is empty, a local file containing user information is used instead.
+        User ID's can be in any format, but must identify the user uniquely and permanently.
+        """
         # if no user IDs are found, replace them by reading from file system
         if os.environ.get(data_processing_util.env_var_name) == None:
             all_users_from_file = pd.read_csv(data_processing_util.user_file_path, names=data_processing_util.user_id_columns, comment="#")
             os.environ[data_processing_util.env_var_name] = all_users_from_file.to_json()
 
         #all_users = pd.json_normalize(json.loads(os.environ['user_ids']))
-        all_users = pd.DataFrame(json.loads(os.environ['user_ids']))
+        all_users = pd.DataFrame(json.loads(os.environ[data_processing_util.env_var_name]))
     
         return all_users
 
     @staticmethod
     def get_user_by_id(id):
+        """
+        Returns a list of all available user IDs and URL information. User IDs will be retrieved from the environment variable defined above. 
+        If that variable is empty, a local file containing user information is used instead.
+        User ID's can be in any format, but must identify the user uniquely and permanently.
+        """
         all_users = data_processing_util.get_all_users()
         found_user = all_users.loc[all_users[data_processing_util.user_id_columns[0]] == id]
 
@@ -47,6 +69,9 @@ class data_processing_util:
     
     @staticmethod
     def load_user_data(user_id, home_id):
+        """
+        Requests user data from a HTTP source. Base URL and parameters are defined by the user and must be unique.
+        """
         # Get data from database
         text_data = "["
         for index, url in enumerate(data_processing_util.urls):
@@ -248,7 +273,6 @@ class data_processing_util:
         date_df = get_date_frame(df)
         #df.drop('datestr', axis=1, inplace=True) # only needed for above func
 
-        # TODO Old: Define kmeans hyper param
         ip_df = get_ip_frame(df, home_coordinate, n_clusters=cluster_count, spherical_dist=False)
 
         # TODO weather - ignores weather for now (needs exact location not only relative map)
@@ -257,18 +281,12 @@ class data_processing_util:
                         # weather_df.reset_index(drop=True),
                         date_df.reset_index(drop=True)], axis=1)
 
-        # TODO: Old TODOS:
-        # - "zero padding of data"?
-        # - Ensure "timestamp" column is in datetime format
-        # df['timestamp'] = pd.to_datetime(df['timestamp'])
-
         # Get full trajectory information
         x_traj_list = [
             df['lat'].to_numpy(),
             df['long'].to_numpy(),
             df['distance_2_home'].to_numpy()]
 
-        # TODO Old: Define kmeans hyper param
         for i in range(cluster_count):
             x_traj_list.append(df['distance_2_ip_' + str(i)].to_numpy())
         x_traj = torch.from_numpy(np.stack(x_traj_list).T).float()
@@ -290,16 +308,9 @@ class data_processing_util:
         weak_day = torch.full((weak_day_np.shape[0], weak_day_values.shape[1]), torch.nan)
         weak_day[torch.tensor(~np.isnan(weak_day_np))] = weak_day_values
         
-        #date_str_np = np.array(df['timestamp'], dtype='int')
-        #date_str = torch.full(date_str_np.shape[0], torch.nan)
-        #date_str = torch.tensor(date_str_np, dtype=torch.int)
-        #date_str = date_str.unsqueeze(1)
 
         x_additional = torch.concat(
                 [
-                    # torch.from_numpy(np.stack([df['temp'].to_numpy(), df['cloudcover'].to_numpy()]).T),
-                    # condition,
-                    #date_str,
                     is_holiday,
                     weak_day],
                 axis=1)

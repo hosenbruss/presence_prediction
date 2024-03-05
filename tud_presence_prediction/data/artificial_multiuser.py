@@ -12,6 +12,23 @@ from .internal.artificial_data import artificial_data_util
 
 
 class artificial_multiuser(data_procurer):
+    """
+    A data procurer subclass meant for analytic trainings and evaluations on artificial data.
+    Deterministically generates data based on the settings given in the class variables.
+
+    Will produce any chosen amount of users without storing them in the file system.
+    Will reliably reproduce the same patterns for the same user ID.
+    Each user will have an arbitrary amount of weekly absences and presences. 
+    Each user as an arbitrary home address. 
+    Each absence will lead the user to an arbitrarily generated external location.
+    Each presence will last for an arbitrary amount of timeslots. 
+    Between absences and presences, a user coordinates are interpolated linearily, simulating the users movement between locations.
+
+    Uses the standard user data processing to generate input tensors containing coordinates, distances, weekdays and holidays, as well as label/ground truth tensors defining presence or absence. 
+    
+    Loads and processes a list of users, for each of which a list of training and validation data is returned, given in the form of TensorDatasets.
+    """
+
     user_count = 10
     start_date = "2023-07-01"
     start_time = "08:00:00"

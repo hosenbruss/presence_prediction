@@ -9,6 +9,22 @@ from .internal.artificial_data import artificial_data_util
 
 
 class artificial_singleuser(data_procurer):
+    """
+    A data procurer subclass meant for analytic trainings and evaluations on artificial data.
+    Deterministically generates data based on the settings given in the class variables.
+
+    Will reliably reproduce the same patterns for the same user ID.
+    Each user will have an arbitrary amount of weekly absences and presences. 
+    Each user as an arbitrary home address. 
+    Each absence will lead the user to an arbitrarily generated external location.
+    Each presence will last for an arbitrary amount of timeslots. 
+    Between absences and presences, a user coordinates are interpolated linearily, simulating the users movement between locations.
+
+    Uses the standard user data processing to generate input tensors containing coordinates, distances, weekdays and holidays, as well as label/ground truth tensors defining presence or absence. 
+    
+    Loads and processes a users training and validation data, given in the form of TensorDatasets.
+    """
+
     start_date = "2023-07-01"
     start_time = "08:00:00"
     end_date = "2023-11-01"
@@ -17,7 +33,7 @@ class artificial_singleuser(data_procurer):
     used_weekdays = {0,1,2,3,4,5}
     max_regular_absences = 18           # Maximum of weekly external locations a user may visit. Exact number is determined at random for every user.
     max_home_timeslots = 14             # Maximum of how long the user will stay at home after each regular absence.
-    irregular_absences = False          # If True, irregular absences are generated in addition to regular ones. Up to one per month, for between 3 and 14 days at a time, decided at random, somewhere within each 30 day window. 
+    irregular_absences = False          # If True, irregular absences are generated in addition to regular ones. Up to one per month, for between 3 and 14 days at a time, decided at random, somewhere within each 30 day window. Untested!
 
     generate_readable_fields = True     # Generates additional fields that for manual analysis in CSV files
 

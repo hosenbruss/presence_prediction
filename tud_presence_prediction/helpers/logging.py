@@ -12,19 +12,20 @@ from enum import Enum
 
 from .profiling.time_profiling import TimeProfiler
 
-"""
-Adds automatic logging based on the lightning models callbacks, if given to the lightning trainer. 
-- Automatically adds text logs for some metrics
-- Automatically writes the experiments last metrics to the overview file if they have been provided
-- Automatically updates graph if start_auto_graph() was called
-- Automatically uses TimeProfiler if set up
 
-Additionally offers methods for manually logging experiment-based text to the relevant experiment directory with some automatic formatting.
-- info() for general information
-- headline() for headlines
-- critical() for very important messages
-"""
 class logger(Callback):
+    """
+    Adds automatic logging based on the lightning models callbacks, if given to the lightning trainer. 
+    - Automatically adds text logs for some metrics
+    - Automatically writes the experiments last metrics to the overview file if they have been provided
+    - Automatically updates graph if start_auto_graph() was called
+    - Automatically uses TimeProfiler if set up
+
+    Additionally offers methods for manually logging text to the relevant version directory with some automatic formatting.
+    - info() for general information
+    - headline() for headlines
+    - critical() for very important messages
+    """
 
     use_style = True
     image_name = "visual_metrics{name_addition}.png"
@@ -37,6 +38,7 @@ class logger(Callback):
     beige_colors = ["#FFFFFF", "#eae5de", "#d0c7b6"]
     blue_colors = ["#F8F9FA", "#DADCE0", "#BDC1C6", "#9AA0A6"] 
     pink_colors = ["#f3dfee", "#f2bec6", "#e4a38c"]
+    # WORK IN PROGRESS, will be removed later!
     # blue: # https://coolors.co/f8f9fa-e9ecef-dee2e6-ced4da-adb5bd-6c757d-495057-343a40-212529
     # stronger blue: https://coolors.co/012a4a-013a63-01497c-014f86-2a6f97-2c7da0-468faf-61a5c2-89c2d9-a9d6e5
     # green: https://coolors.co/d8f3dc-b7e4c7-95d5b2-74c69d-52b788-40916c-2d6a4f-1b4332-081c15

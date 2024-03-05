@@ -18,7 +18,7 @@ from .crawler.interest_point.load_ip_data import get_ip_frame
 class artificial_data_util:
 
     """
-    Generates data for an artifial user. A user with the same ID and the same settings will always generate the same results.
+    Provides functions to generate data for an artifial user. A user with the same ID and the same settings will always generate the same results.
     """
     @staticmethod
     def generate_user(user_id, start_date, start_time, end_date, end_time, timeslots_per_day, used_weekdays, max_regular_absences, max_home_timeslots, irregular_absences, generate_readable_fields) -> tuple:

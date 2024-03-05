@@ -9,7 +9,14 @@ from .internal.data_processing import data_processing_util
 
 
 class dynamic_multiuser(data_procurer):
+    """
+    A data procurer subclass meant for productive trainings and evaluations.
 
+    Procures data for all users defined in a local file or environment variable from a HTTP source.
+    Uses the standard user data processing to generate input tensors containing coordinates, distances, weekdays and holidays, as well as label/ground truth tensors defining presence or absence. 
+    
+    Loads and processes a list of users, for each of which a list of training and validation data is returned, given in the form of TensorDatasets.
+    """
     def _load(self, **kwargs) -> str:
         # get user's IDs
         user_ids = data_processing_util.get_all_users()

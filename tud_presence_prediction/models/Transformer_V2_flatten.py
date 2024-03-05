@@ -9,10 +9,14 @@ from .internal.model_util import model_util
 
 
 class Transformer_V2_flatten(pl.LightningModule):
+    """
+    A transformer based model capable of performing predictions on a fixed prediction horizon. 
+    The given data must be time-shifted within the Tensors containing the features which are not available in the future ("future unknowns").
+    The prediction horizon is implicitly defined by the shift within the data.
+    """
     def __init__(self, in_dim, weather_dim, input_dim_3, hidden_dim=10, window_size=1, pos_weight=1, use_optimizer="Adam", optimizer_beta1=None, optimizer_beta2=None, weight_decay=None, fixed_learning_rate=0.001, log_LR=True, use_LR_scheduler=True, LR_scheduler_min=0.000000175, LR_scheduler_max=0.0007, LR_scheduler_convergence=0.00016, LR_increase_phase_percentage=0.05):
         super(Transformer_V2_flatten, self).__init__()
         self.time2vec = Time2Vec(in_dim, hidden_dim)
-        #self.time2vec=time2vec.Model(activation="sin",hidden_dim=hidden_dim)
         self.transformer = nn.Transformer(hidden_dim * 2, 4, batch_first=True)
         self.weather_embedding = nn.Linear(weather_dim, hidden_dim*2)
         self.pos_weight = torch.tensor([pos_weight]).cuda() if torch.cuda.is_available() else torch.tensor([pos_weight])
@@ -44,15 +48,13 @@ class Transformer_V2_flatten(pl.LightningModule):
         x = x + x_add                
 
         prev_size = x.size()    # [batch, day, time, feature] or [day, time, feature] 
-        #print(f" SIZE BEFORE: {x.size()}")
         x = x.flatten(-3, -2)   # [batch, day x time, feature] or [day x time, feature]    
-        #print(f"SIZE AFTER: {x.size()}")
+
 
         attention_mask = nn.Transformer.generate_square_subsequent_mask(x.shape[-2], self.device)
-        #print(f"SIZE MASK: {attention_mask.size()}")
+
         output = self.transformer(x, x, src_mask=attention_mask, tgt_mask=attention_mask, src_is_causal=True, tgt_is_causal=True)
         output = output.view(prev_size)
-        #print(f"SIZE LAST: {output.size()}")
         output = self.fc(output) 
 
         return output
@@ -69,7 +71,7 @@ class Transformer_V2_flatten(pl.LightningModule):
 
         loss = self.loss_fun(filtered_pred, filtered_target)
 
-        binary_pred = (pred > 0.5).int() #.type(torch.IntTensor)
+        binary_pred = (pred > 0.5).int()
         filtered_binary_pred = binary_pred[mask]
 
         model_util.log(self, loss, filtered_binary_pred, filtered_target, "train")
@@ -89,7 +91,7 @@ class Transformer_V2_flatten(pl.LightningModule):
 
         loss = self.loss_fun(filtered_pred, filtered_target)
 
-        binary_pred = (pred > 0.5).int() #.type(torch.IntTensor)
+        binary_pred = (pred > 0.5).int()
         filtered_binary_pred = binary_pred[mask]
         
         model_util.log(self, loss, filtered_binary_pred, filtered_target, "val")

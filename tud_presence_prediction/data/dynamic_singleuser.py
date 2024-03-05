@@ -9,7 +9,14 @@ from .internal.data_processing import data_processing_util
 
 
 class dynamic_singleuser(data_procurer):
+    """
+    A data procurer subclass meant for productive predictions.
 
+    Procures data for a given user. The raw data is either given as an argument to the _load function or is retrieved from an HTTP source using the users ID and URL information defined in a local file or environment variable. 
+    Uses the standard user data processing to generate input tensors containing coordinates, distances, weekdays and holidays, as well as label/ground truth tensors defining presence or absence. 
+    
+    Loads and processes a users training and validation data, given in the form of TensorDatasets.
+    """
     def _load(self, **kwargs) -> str:
         raw_data = None
         # get data directly from arguments

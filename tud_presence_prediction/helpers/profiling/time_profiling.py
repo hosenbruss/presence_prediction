@@ -1,5 +1,19 @@
 import time
 class TimeProfiler():
+    """
+    Provides rudimentary timing profiling functionality.
+
+    Execution times of any code segments may be accumelated and averaged by enclosing them as follows:
+    TimeProfiler.begin('custom section name')
+    # your code
+    TimeProfiler.end('custom section name')
+
+    By default, the results are averaged and logged every epoch if Time profiling is enabled in the presence prediction. 
+    If desired, results can optionally be generated at any time using get_average() or get_averages().
+
+    This class serves no productive purpose and is only intended to be used as a developer tool.
+    """
+
     active = True
 
     max_measurements = -1

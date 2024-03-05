@@ -29,9 +29,12 @@ class presence_prediction:
     """
     This class represents the entry point for all functionality offered by this project. One presence prediction instance should be initialized for one task. 
     
-    A presence prediction combines the data provided by a given data procurer and a Lightning module representing a PyTorch model. 
+    A presence prediction combines the data provided by a given data procurer with a given Lightning module representing a PyTorch model. 
+    These classes must be defined in files within the "model" and "data" directories. A data procurer must be subclass of the data_procurer class. A model must ba a subclass of a LightningModule.
+    Each of them must be contained in their own file. The class must have the same name as the file, excluding the file extension.
 
-    
+    When initializing a presence prediction, their names must be given. After initializing, a training, a prediction or an evaluation may be performed.
+    The data will be retrieved from the data procurer using standardized loading and processing methods. It will then be given to the model to perform the desired task.
     """
 
     # command line arguments
@@ -62,6 +65,58 @@ class presence_prediction:
 
 
     def __init__(self, model_file=None, data_procurer_file=None, data_time_shift=None, data_from_storage=None, data_to_storage=None, data_storage_filename=None, data_to_readable_file=None, batch_size=None, sequence_size=None, stride_size=None, find_learning_rate=None, version=None, logging_mode=None, user=None, date=None, days=None, user_home_coordinates=None, user_data=None, extrapolation="now", split=None, epochs=None, accelerator=None, workers=None):
+        """
+        Initializes a new presence prediction for a given model and a given data procurer.
+
+        Args:
+            model_file (str):
+                The name of the python file defining the desired LightningModule. The module's class name must match the file name. One file may only define one model, which will be used to perform the desired task within this presence prediction.
+            data_procurer_file (str):
+                The name of the python file defining the desired data_procurer. The procurer's class name must match the file name. One file may only define one data_procurer, which will be used to retrieve the data for the desired task. For predictions, a data procurer returning only a single user should be used. For other task, multiple datasets are supported.
+            data_time_shift (str):
+                A standardized string defining the desired time-shift. The string must be given in the format 'x:y', where x defines the shift amount in days and y defines the shift amount in timeslots. Wether a time-shift is required depends on the used model. The amount of time-shift defines the trained model's prediction horizon. Currently, only full days may be shifted. Example: If a model should be able to predict 24 hours into the future, a time-shift of 1:0 should be used.
+            data_from_storage (bool):
+                If True, the presence prediction will attempt to find the most recent local file containing data for the given data procurer. A file must have been created on previous executions using data_to_storage=True.
+            data_to_storage (bool):
+                If True, the used data procurer will store the loaded raw data in a .txt file to be used for future tasks. This may be used to ensure consistency of data for testing purposes.
+            data_storage_filename (str):
+                The name of the file to be used when loading data from local storage. If set to None while data_from_storage is True, the newest file matching the given data procurer will automatically be selected. Files must first have been created using data_to_storage=True.
+            data_to_readable_file (bool):
+                If True, additional CSV files will be created from the data procurer's raw and processed data. These files are independent from storage files and are exclusively intended for manual inspection.
+            batch_size (int):
+                The size one training batch. This parameter is only used for training. It should be adapted to the used computational accelerator. If additional computing power and VRAM are available, this may be increased to increase training efficiency.
+            sequence_size (list of int or int):
+                The standardized length of one user input for the model, given in days. This parameter is used for training, evaluation and predictions. Multiple integer values may be given if a model should be able to use multiple lengths. This likely increases the ability to generalize on inputs of different lengths, but also increases training time. If a model version is trained on a specific time-shift, the same time-shift must be given for all actions performed on that version.
+            stride_size (int):
+                The time between two training samples, given in days. This parameter is only used for training. It defines how much time is skipped between two training samples sequences for one user. Lower values will generate more samples. More samples will increase training time but may improve training results. A recommended default value for most models would be half the smallest sequence size. If a model version is trained on a specific sequence length, the same value(s) must be given for all actions performed on that version.
+            find_learning_rate (bool):
+                If True, the presence prediction will try to dynamically determine an appropriate learning rate based on the given data and the given model. This feature seems unreliable and at the time of this writing, all current models implement their own learning rate schedulers. It is therefore recommended to keep this feature deactivated.
+            version (str):
+                The version name of a trained model. Optional for training, mandatory for prediction and evluation. Default version names are incremental numbers generated by Lightning after each training. Each training generates a new version directory. When then using this parameter, a checkpoint from within the models training result directory matching the given version name is selected dynamically.
+            logging_mode (str):
+                Defines the extent of used logging. Available values are "none", "console", "text" and "full". The setting "full" will allow image generation and all other types of logging. The setting "text" will allow text file generation and console logging. The setting "console" will only use console outputs.
+            user (int):
+                This must be a value uniquely identifying a user. This value is forwarded to the data procurer and used when loading data. Not all data procurers must use this value. At the time of this writing single user data procurers use internal IDs to identify users, get additional information from a local user collection and then load their data via HTTP.
+            date (date):
+                The date a test prediction should be performed for. Important: This is only intended to be used for test predictions for past dates. For all productive predictions, the current date will be selected automatically and extrapolation should be used to ensure that a prediction always begins at the current point in time.
+            days (int):
+                The length of a prediction, given in days. This parameter is only used for predictions and directly defines the size of the generated output of the prediction function. A prediction is always standardized to begin at the current day and yield a total amount of days equal to this parameter. If this is set to 1, then only the remaining predictions for the current day are returend. Any length may be given, but the quality of the results depends strongly on the used model. A time-shift model will only yield reliable results within it's trained time-shift window. A regressive model will yield gradually decreasing accuracies over longer windows. 
+            user_home_coordinates (str):
+                A users home coordinates, given in a format known to the chosen data procurer. This information is forwarded to the data procurer. Not all data procurers use this information. At the time of this writing, this is only used by one data procurer to procure a single user's data. This data procurer may either retrieve data from a HTTP source or use the contents of this parameter if provided to use locally available data. It effectively replaces the data procurer's loading process by replacing a HTTP request with directly available data given here.
+            user_data (str):
+                A users relative location data, given in a format known to the chosen data procurer. This information is forwarded to the data procurer. Not all data procurers use this information. At the time of this writing, this is only used by one data procurer to procure a single user's data. This data procurer may either retrieve data from a HTTP source or use the contents of this parameter, if provided, to use locally available data. It effectively replaces the data procurer's loading process by replacing a HTTP request with directly available data given here.
+            extrapolation (str):
+                Defines the amount of used extrapolation. This information is forwarded to the data procurer. Available values are "none", "last" and "now". As "now" will extrapolate data to the current time, it is mandatory to be used for productive predictions. A model is trained to predict the continuation of a users locations based on previous locations. It is therefore important that every input to the model ends at the timestamp where a prediction is desired to begin. For all other purposes, the option "none" should be used.
+            split (int):
+                The percentual amount of the procured data that should be used for validation, given in values from 0 to 100. This information is forwarded to the data procurer. It is intended to be used for training and evaluation. If used, the same split should be used for training and evaluation.
+            epochs (int):
+                The amount of epochs the training is intended to last for. 
+            accelerator (str):
+                The name of the desired accelerator. Supported values are "auto", "cpu", "cuda" and other common devices. Defaults to "auto", which will select cuda if available, otherwise it will fall back to CPU. Used for prediction, training and evaluation.
+            workers (int):
+                The amount of workers to be used for the DataLoaders during training time. When set to 0, the DataLoaders will work within the main thread, which is effective for low-cost batch generation. When computationally intensive tasks must be performed to generate one batch, it may be beneficial to increase this value. At the time of this writing, generating batches is trivial and a value of 0 is optimal.
+        """
+        
         # prepare all params
         if data_from_storage == True and data_to_storage is None: 
             self.data_to_storage = False
@@ -236,7 +291,7 @@ class presence_prediction:
             self.logger.info(f"Model {self.model.__class__.__name__} loaded successfully.")
         # load model from checkpoint
         elif self.version != None:
-            self.version_directory_path = os.path.join("training_results", self.model_file, "lightning_logs", "version_" + self.version, "checkpoints") # potentially replace this with more adjustable path
+            self.version_directory_path = os.path.join("training_results", self.model_file, "lightning_logs", "version_" + str(self.version), "checkpoints") # potentially replace this with more adjustable path
             
             all_ckpt_files = [filename for filename in os.listdir(self.version_directory_path) if filename.endswith(".ckpt")]
             all_ckpt_files.sort()

@@ -6,8 +6,6 @@ from sklearn.metrics import precision_score, accuracy_score
 from .internal.model_util import model_util
 
 
-# Expects data of type (input, input, label)
-# Expects parameters of type (input, input)
 class LSTM_V1_TS(pl.LightningModule):
     def __init__(self, in_dim, weather_dim, input_dim_3, hidden_dim=10, window_size=1, pos_weight=1):
         super(LSTM_V1_TS, self).__init__()
