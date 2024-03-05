@@ -28,16 +28,16 @@ class global_timeseries_dataset(Dataset):
                 Controls how this dataset should treat the last sample at the end of an internal dataset if it doesn't entirely cover the window for that window position. For a stride of one, this never occurs.
                 Options:
                     - "lower": Lowers the last stride, effectively adjusting the last window position to reach exactly to the end of the dataset.
-                    - "drop": Drops the last dataset
+                    - "drop": Drops the last sequence.
             window_size_compensation (string):
                 Controls how this dataset should treat an internal dataset if it doesn't have the minimum length of "window_size" to create one sample sequence.
                 Options:
-                    - "padding": The existing dataset will be padded with zeroes to cover exactly one "window_size", and exactly one sample will be created from that dataset. The label tensor will be padded with the given value instead.
+                    - "padding": The existing dataset will be padded to cover exactly one "window_size", and exactly one sample will be created from that dataset.
                     - "drop": The dataset will be dropped.
             window_size_compensation_limit (int):
                 Controls how large a dataset must be to be eligable for "padding" window size compensation. If the dataset is smaller than this value it is dropped. Has no effect if padding is not used. 
             padding_dim (int):
-                Controls which dimension of the generated sample slice should be padded with zeroes. Has no effect if padding is not used. 
+                Controls which dimension of the generated sample slice should be padded. Has no effect if padding is not used. 
         """
 
         if window_size < 1 or type(window_size) != int: raise ValueError("Invalid window size value.")
@@ -85,16 +85,16 @@ class global_timeseries_dataset(Dataset):
             # Any None given in the list is treated as an empty dataset
             if dataset == None:
                 i_projected_variations = 0
-            # if dataset length is lower than winodw length, no regular sample can be created
+            # if dataset length is lower than window length, no regular sample can be created
             elif i_dataset_len < self.window_size:
 
-                # a single batch can be created from this dataset by adding padding when the tensor is requested                            
+                # a single sample can be created from this dataset by adding padding when the tensor is requested                            
                 if self.window_size_compensation == "padding": 
                     added_padding = self.window_size - i_dataset_len
                     i_dataset_idx_infos.append(self.generate_sequence_lookup(dataset_index, 0, self.window_size, added_padding))
                     i_projected_variations = 1
 
-                # no batch can be created or no batch should be created because the amount of needed padding would exceed desired limits
+                # no sample can be created or no sample should be created because the amount of needed padding would exceed desired limits
                 if self.window_size_compensation == "drop" or (i_dataset_len < self.window_size_compensation_limit and self.window_size_compensation=="padding"): 
                     i_projected_variations = 0
             # if dataset length is equal or greather than window length, one or more samples can be created from it. Padding is never used in this case.

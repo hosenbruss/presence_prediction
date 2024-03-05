@@ -19,10 +19,9 @@ class data_procurer:
     Their respective documentation contains information about the desired return values.
 
     A subclass additionally inherits methods from this base class which will be used externally. 
-    For example, every subclass will automatically offer the "load()" method implemented within this class which internally calls _load(), but also takes care of using the offline storage features and console logging.
+    For example, every subclass will automatically offer the "load()" method implemented within this class which internally calls _load(), but also takes care of using the offline storage features and logging.
 
     Additionally, this class offers automatic time-shifting functionality and offline storage features for all properly defined subclasses adhering to the defined standards.
-
     """
 
     local_data_directory = "data" + path.sep + "local_data"
