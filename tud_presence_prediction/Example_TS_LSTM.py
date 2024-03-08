@@ -1,7 +1,7 @@
 from presence_prediction import presence_prediction
 
-action = "train"                    # action to perform (see below)
-version = "0"                       # local trained version of the model; needed for prediction and evaluation
+action = "predict with download"                    # action to perform (see below)
+version = "1"                       # local trained version of the model; needed for prediction and evaluation
 
 
 if action == "train":
