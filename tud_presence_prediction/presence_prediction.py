@@ -268,7 +268,7 @@ class presence_prediction:
         # initialize data procurer
         self.logger.headline(f"Loading data procurer '{self.data_procurer_file}'")
         self.data_procurer_name = self.data_procurer_file
-        self.data_procurer_subclass = getattr(importlib.import_module("data." + self.data_procurer_file), self.data_procurer_name) # TODO: do additional sanity checks (e.g. see if file is there and maybe in correct directory)
+        self.data_procurer_subclass = getattr(importlib.import_module("data." + self.data_procurer_file, package="tud_presence_prediction"), self.data_procurer_name) # TODO: do additional sanity checks (e.g. see if file is there and maybe in correct directory)
         self.data_procurer = self.data_procurer_subclass(
             logger = self.logger,
             from_storage = self.data_from_storage,
@@ -285,7 +285,7 @@ class presence_prediction:
         # initialize model class
         self.logger.headline(f"Loading model {self.model_file}")
         self.model_name = self.model_file
-        self.model_module_class = getattr(importlib.import_module("models." + self.model_file), self.model_name)
+        self.model_module_class = getattr(importlib.import_module("models." + self.model_file, package="tud_presence_prediction"), self.model_name)
 
         # initialize fresh model
         if self.version == None:
