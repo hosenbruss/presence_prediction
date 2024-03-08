@@ -64,7 +64,7 @@ class presence_prediction:
     deterministic = True
 
 
-    def __init__(self, model_file=None, data_procurer_file=None, data_time_shift=None, data_from_storage=None, data_to_storage=None, data_storage_filename=None, data_to_readable_file=None, batch_size=None, sequence_size=None, stride_size=None, find_learning_rate=None, version=None, logging_mode=None, user=None, date=None, days=None, user_home_coordinates=None, user_data=None, extrapolation="now", split=None, epochs=None, accelerator=None, workers=None):
+    def __init__(self, model_file=None, data_procurer_file=None, data_time_shift=None, data_from_storage=None, data_to_storage=None, data_storage_filename=None, data_to_readable_file=None, batch_size=None, sequence_size=None, stride_size=None, find_learning_rate=None, version=None, logging_mode=None, user=None, date=None, days=None, user_home_coordinates=None, user_data=None, extrapolation="now", split=None, epochs=None, accelerator=None, workers=None, production=False, model_path_production=None):
         """
         Initializes a new presence prediction for a given model and a given data procurer.
 
@@ -115,6 +115,10 @@ class presence_prediction:
                 The name of the desired accelerator. Supported values are "auto", "cpu", "cuda" and other common devices. Defaults to "auto", which will select cuda if available, otherwise it will fall back to CPU. Used for prediction, training and evaluation.
             workers (int):
                 The amount of workers to be used for the DataLoaders during training time. When set to 0, the DataLoaders will work within the main thread, which is effective for low-cost batch generation. When computationally intensive tasks must be performed to generate one batch, it may be beneficial to increase this value. At the time of this writing, generating batches is trivial and a value of 0 is optimal.
+            production (bool):
+                If true, the model will be loaded from the model_production_path and not from the internal training_results folder inside the repository
+            model_path_production (str):
+                The model path from which the model needs to be loaded in production 
         """
         
         # prepare all params
@@ -156,6 +160,8 @@ class presence_prediction:
         self.version = version
         self.datasets = None
         self.sequence_size.sort(reverse=True)
+        self.production = production
+        self.model_path_production = model_path_production
         
         self.lightning_profiler_mode = "simple" if self.log_timings else None
 
@@ -290,7 +296,7 @@ class presence_prediction:
             )
             self.logger.info(f"Model {self.model.__class__.__name__} loaded successfully.")
         # load model from checkpoint
-        elif self.version != None:
+        elif self.version != None and not self.production:
             self.version_directory_path = os.path.join("training_results", self.model_file, "lightning_logs", "version_" + str(self.version), "checkpoints") # potentially replace this with more adjustable path
             
             all_ckpt_files = [filename for filename in os.listdir(self.version_directory_path) if filename.endswith(".ckpt")]
@@ -306,6 +312,13 @@ class presence_prediction:
             # load previously trained state for the model
             self.model = self.model_module_class.load_from_checkpoint(self.full_ckpt_path) # may be adjust to fit differently shaped data by first inspecting the dataset and then passing params, e.g. in_dim=128, out_dim=10
             self.model_stats = torch.load(self.full_ckpt_path)
+            self.logger.set_starting_epoch(self.model_stats['epoch'])
+            self.logger.info(f"Model loaded from {self.model_stats['epoch']} epochs of training.")
+        # load model in production
+        elif self.model_path_production != None and self.production:
+            # load previously trained state for the model
+            self.model = self.model_module_class.load_from_checkpoint(self.model_path_production) # may be adjust to fit differently shaped data by first inspecting the dataset and then passing params, e.g. in_dim=128, out_dim=10
+            self.model_stats = torch.load(self.model_path_production)
             self.logger.set_starting_epoch(self.model_stats['epoch'])
             self.logger.info(f"Model loaded from {self.model_stats['epoch']} epochs of training.")
 

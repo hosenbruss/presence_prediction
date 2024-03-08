@@ -41,7 +41,7 @@ class model_util:
         filtered_numpy_target = binary_target.detach().cpu().numpy()
         filtered_numpy_binary_pred = binary_pred.detach().cpu().numpy()
 
-        precision = precision_score(filtered_numpy_target, filtered_numpy_binary_pred, zero_division=np.nan)
+        precision = precision_score(filtered_numpy_target, filtered_numpy_binary_pred, zero_division=0) # 
         accuracy = accuracy_score(filtered_numpy_target, filtered_numpy_binary_pred)
         
         model.log(f'{metric_type}_loss', loss, on_epoch=model_util.log_per_epoch)
