@@ -4,7 +4,7 @@ import pytorch_lightning as pl
 from .internal.pew_lstm_longmem_batch import Pew_LSTM_longmem_batch
 from sklearn.metrics import precision_score, accuracy_score
 
-from helpers.profiling.time_profiling import TimeProfiler
+from tud_presence_prediction.helpers.profiling.time_profiling import TimeProfiler
 from .internal.model_util import model_util
 
 class LSTM_V1_longmem_batch(pl.LightningModule):
