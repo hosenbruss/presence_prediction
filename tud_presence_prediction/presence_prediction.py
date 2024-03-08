@@ -19,10 +19,10 @@ from pytorch_lightning.tuner import Tuner
 from torch.utils.data import DataLoader, ConcatDataset
 from sklearn.metrics import precision_score, accuracy_score
 
-import helpers.logging 
-from data.internal.data_processing import data_processing_util
-from data.internal.global_ts_dataset import global_timeseries_dataset
-from models.internal.model_util import model_util
+import tud_presence_prediction.helpers.logging 
+from tud_presence_prediction.data.internal.data_processing import data_processing_util
+from tud_presence_prediction.data.internal.global_ts_dataset import global_timeseries_dataset
+from tud_presence_prediction.models.internal.model_util import model_util
 
 
 class presence_prediction:
@@ -166,7 +166,7 @@ class presence_prediction:
         self.lightning_profiler_mode = "simple" if self.log_timings else None
 
         # initialize logger
-        self.logger = helpers.logging.logger(self.logging_mode, use_time_profiler=self.log_timings)
+        self.logger = tud_presence_prediction.helpers.logging.logger(self.logging_mode, use_time_profiler=self.log_timings)
 
         # set up checkpoints
         checkpoints = []
@@ -694,7 +694,7 @@ class presence_prediction:
 
         # deactivate logging for following predictions
         prev_logger_mode = self.logger.mode
-        self.logger.mode = helpers.logging.logger_mode.NONE
+        self.logger.mode = tud_presence_prediction.helpers.logging.logger_mode.NONE
 
         # iterate all test cases
         self.model.to(self.used_accelerator)
