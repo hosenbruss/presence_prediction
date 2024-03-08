@@ -7,7 +7,7 @@ from torch.nn import init
 from torch import Tensor
 from .utils.model_utils import window_view
 
-from helpers.profiling.time_profiling import TimeProfiler
+from tud_presence_prediction.helpers.profiling.time_profiling import TimeProfiler
 
 class Pew_LSTM_layer_longmem_batch(nn.Module):
     def __init__(self, input_size: int, hidden_size: int, weather_size: int):
