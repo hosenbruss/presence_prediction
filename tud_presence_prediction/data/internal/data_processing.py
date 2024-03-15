@@ -30,7 +30,7 @@ class data_processing_util:
 
     test_mode = False
     user_id_columns = ["internal_user_id", "webhook_user_id", "webhook_home_id"]
-    user_file_path = "data/users/ids.txt"
+    user_file_path = "tud_presence_prediction/data/users/ids.txt"
     env_var_name= "user_ids"
     urls = [f'https://rl.green-convenience.com/api/v1/positions/convert/${user_id_columns[1]}/${user_id_columns[2]}',
             f"https://rl.green-convenience.com/api/v1/positions/preprocess/${user_id_columns[1]}/${user_id_columns[2]}"]
@@ -93,7 +93,7 @@ class data_processing_util:
 
 
     @staticmethod
-    def process_user(home_coordinate, user_data, min_time="08:00:00", max_time="20:45:00", time_steps=15, home_cutoff=500, interpolation='ffill', extrapolate_to="now", week_days={0,1,2,3,4,5}, min_date=None, max_date=None, extra_days=0, validation_split_percentage=0, generate_location=True, generate_weather=False, normalize=False, cluster_count=0, count_interpolation=False) -> tuple[TensorDataset]:
+    def process_user(home_coordinate, user_data, min_time="08:00:00", max_time="20:45:00", time_steps=15, home_cutoff=50, interpolation='ffill', extrapolate_to="now", week_days={0,1,2,3,4,5}, min_date=None, max_date=None, extra_days=0, validation_split_percentage=0, generate_location=True, generate_weather=False, normalize=False, cluster_count=0, count_interpolation=False) -> tuple[TensorDataset]:
         r"""Processes a given users data. Expects at least the users home coordinates as a JSON key-value-pair and the users relative locations in JSON list of key-value-pairs. Returns a training set and optionally a validation set of processed data.
     
         Args:

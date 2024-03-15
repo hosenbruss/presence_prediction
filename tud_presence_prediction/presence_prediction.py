@@ -54,6 +54,8 @@ class presence_prediction:
     default_extrapolation = "now"
     default_data_time_shift = None
     default_find_learning_rate = False              # attempt to dynamically find an optimal fixed learning rate.
+    default_cloud = False
+    default_base_logging_directory = "tud_presence_prediction"
 
     # developer settings
     shuffle_batch_contents = True
@@ -64,7 +66,7 @@ class presence_prediction:
     deterministic = True
 
 
-    def __init__(self, model_file=None, data_procurer_file=None, data_time_shift=None, data_from_storage=None, data_to_storage=None, data_storage_filename=None, data_to_readable_file=None, batch_size=None, sequence_size=None, stride_size=None, find_learning_rate=None, version=None, logging_mode=None, user=None, date=None, days=None, user_home_coordinates=None, user_data=None, extrapolation="now", split=None, epochs=None, accelerator=None, workers=None, production=False, model_path_production=None):
+    def __init__(self, model_file=None, data_procurer_file=None, data_time_shift=None, data_from_storage=None, data_to_storage=None, data_storage_filename=None, data_to_readable_file=None, batch_size=None, sequence_size=None, stride_size=None, find_learning_rate=None, version=None, logging_mode=None, user=None, date=None, days=None, user_home_coordinates=None, user_data=None, extrapolation="now", split=None, epochs=None, accelerator=None, workers=None, production=False, model_path_production=None, cloud= None):
         """
         Initializes a new presence prediction for a given model and a given data procurer.
 
@@ -119,6 +121,8 @@ class presence_prediction:
                 If true, the model will be loaded from the model_production_path and not from the internal training_results folder inside the repository
             model_path_production (str):
                 The model path from which the model needs to be loaded in production 
+            cloud (bool):
+                If true, the logging directory will be the one of GCP. Otherwise, the logging directory will be the local directory
         """
         
         # prepare all params
@@ -147,7 +151,9 @@ class presence_prediction:
         self.data_to_readable_file = data_to_readable_file if data_to_readable_file is not None else self.default_data_to_readable_file
         self.data_storage_file = data_storage_filename if data_storage_filename is not None else self.default_data_storage_file
         self.logging_mode = logging_mode if logging_mode is not None else self.default_logging_mode
-        self.log_base_directory = os.path.join("training_results", self.model_file)
+        self.cloud = cloud if cloud else self.default_cloud
+        self.base_logging_directory = os.getenv("AIP_MODEL_DIR") if self.cloud else self.default_base_logging_directory
+        self.log_base_directory = os.path.join(self.base_logging_directory,"training_results", self.model_file)
         self.workers = workers if workers is not None else self.default_worker_count
         self.accelerator = str.lower(accelerator) if accelerator is not None else self.default_accelerator
         self.extrapolation = extrapolation if extrapolation is not None else self.default_extrapolation
@@ -297,7 +303,7 @@ class presence_prediction:
             self.logger.info(f"Model {self.model.__class__.__name__} loaded successfully.")
         # load model from checkpoint
         elif self.version != None and not self.production:
-            self.version_directory_path = os.path.join("training_results", self.model_file, "lightning_logs", "version_" + str(self.version), "checkpoints") # potentially replace this with more adjustable path
+            self.version_directory_path = os.path.join("tud_presence_prediction","training_results", self.model_file, "lightning_logs", "version_" + str(self.version), "checkpoints") # potentially replace this with more adjustable path
             
             all_ckpt_files = [filename for filename in os.listdir(self.version_directory_path) if filename.endswith(".ckpt")]
             all_ckpt_files.sort()

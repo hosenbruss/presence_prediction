@@ -5,7 +5,7 @@ import math
 
 from .internal.Time2Vec import Time2Vec
 from .internal.model_util import model_util
-from helpers.profiling.time_profiling import TimeProfiler
+from tud_presence_prediction.helpers.profiling.time_profiling import TimeProfiler
 
 
 class Transformer_V2_regressive(pl.LightningModule):
