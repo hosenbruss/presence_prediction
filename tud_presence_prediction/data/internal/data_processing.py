@@ -5,6 +5,7 @@ import requests
 import os
 import json
 import datetime
+import math
 
 from string import Template
 from torch.utils.data import TensorDataset
@@ -34,6 +35,8 @@ class data_processing_util:
     env_var_name= "user_ids"
     urls = [f'https://rl.green-convenience.com/api/v1/positions/convert/${user_id_columns[1]}/${user_id_columns[2]}',
             f"https://rl.green-convenience.com/api/v1/positions/preprocess/${user_id_columns[1]}/${user_id_columns[2]}"]
+    
+    padding_value = -1
 
     @staticmethod
     def get_all_users():
@@ -93,7 +96,7 @@ class data_processing_util:
 
 
     @staticmethod
-    def process_user(home_coordinate, user_data, min_time="08:00:00", max_time="20:45:00", time_steps=15, home_cutoff=500, interpolation='ffill', extrapolate_to="now", week_days={0,1,2,3,4,5}, min_date=None, max_date=None, extra_days=0, validation_split_percentage=0, generate_location=True, generate_weather=False, normalize=False, cluster_count=0, count_interpolation=False) -> tuple[TensorDataset]:
+    def process_user(home_coordinate, user_data, min_time="08:00:00", max_time="20:45:00", time_steps=15, home_cutoff=500, interpolation='ffill', extrapolate_to="now", week_days={0,1,2,3,4,5}, min_date=None, max_date=None, extra_days=0, validation_split_percentage=0, count_interpolation=False, input_replacement_value="auto", generate_location=True, generate_weather=False, normalize=True, add_timeslots_encoding=False, cluster_count=0) -> tuple[TensorDataset]:
         r"""Processes a given users data. Expects at least the users home coordinates as a JSON key-value-pair and the users relative locations in JSON list of key-value-pairs. Returns a training set and optionally a validation set of processed data.
     
         Args:
@@ -121,17 +124,22 @@ class data_processing_util:
                 The output will be truncated at the given date. Does not affect interpolation/extrapolation. This may be used for effiency in some cases or for testing purposes.
             extra_days (int):
                 The output will be lengthend by the given amount of days. This can be used to add additional 'future known' information, which some models may use. 
-            validation_split_percentage: 
+            validation_split_percentage (float): 
                 Float number between 0 and 99 which indicates how much of the labeled data should be reserved for the validation set. If set to 0, then no validation set is created and all data is used for the training set.
+            count_interpolation (bool)
+                If set to True, the amount of required interpolation is calculated at the expense of computational cost.
+            input_replacement_value (any):
+                Determines the value that should be inserted when values are missing. If set to "auto", values will be replaced with the standard padding value (recommended). Does not apply to the label tensor as missing label values are always replaced with nan values.
+            normalize (bool):
+                Wether location data should be normalized.
+            add_timeslots_encoding (bool):
+                If True, an additional feature for the time of the day is generated.
             generate_location: 
                 (Not implemented yet). Wether location data should be included in the final dataset. Can be used to train a model that only captures seasonality, which does not depend on current location data at prediction time.
             generate_weather:
                 (Not implemented yet). Wether weather data should be included in the final dataset.
-            normalize:
-                (Not implemented yet). Wether location data should be normalized.
             cluster_count: 
                 (Not implemented). A number higher than 0 will create additional data by automatically calculating cluster centers and distances to these centers at every time step. This is currently not supported as it introduces vast amounts of randomness during prediction time.
-            
 
         Returns:
             [TensorDataset, TensorDataset]: Returns a training TensorDataset and optionally a validation TensorDataset. If there is no validation split, the latter is replaced with None.
@@ -157,6 +165,8 @@ class data_processing_util:
         elif type(min_time) != datetime.time: raise ValueError("Invalid time format.")
 
         if validation_split_percentage == None: validation_split_percentage = 0
+
+        if input_replacement_value == "auto": input_replacement_value = data_processing_util.padding_value
 
         if generate_weather == True: raise NotImplementedError("Weather data is currently not supported.")
         if cluster_count > 0: raise NotImplementedError("Clustering of POIs is currently not supported as the amount of randomness induced by it represents too much noise.")
@@ -281,14 +291,31 @@ class data_processing_util:
                         # weather_df.reset_index(drop=True),
                         date_df.reset_index(drop=True)], axis=1)
 
+        # normalize distances by transforming them to home distances and scaling them into the 0 - 1 range
+        if normalize == True:
+            coordinate_min = -25000
+            coordinate_max = 25000
+            coordinate_range = coordinate_max - coordinate_min
+            df['lat'] = df['lat'].apply(lambda lat: (abs(lat - home_coordinate[0]) / coordinate_range))
+            df['long'] = df['long'].apply(lambda long:  (abs(long - home_coordinate[1]) / coordinate_range))
+            df['distance_2_home'] = df['distance_2_home'].apply(lambda distance: distance / math.sqrt(coordinate_range**2 + coordinate_range**2))
+            home_cutoff = home_cutoff / math.sqrt(coordinate_range**2 + coordinate_range**2)
+            df['distance_2_home_standard'] = (df['distance_2_home'] - df['distance_2_home'].mean())/df['distance_2_home'].std(ddof=0)
+
         # Get full trajectory information
         x_traj_list = [
             df['lat'].to_numpy(),
             df['long'].to_numpy(),
             df['distance_2_home'].to_numpy()]
+        
+        if normalize == True:
+            x_traj_list.append(df['distance_2_home_standard'].to_numpy())
 
+        # generate clusters if desired 
         for i in range(cluster_count):
             x_traj_list.append(df['distance_2_ip_' + str(i)].to_numpy())
+
+        # generate tensor for location information from DF
         x_traj = torch.from_numpy(np.stack(x_traj_list).T).float()
 
         # TODO include this for weather
@@ -327,8 +354,15 @@ class data_processing_util:
         target = y.view(n_days, n_slots, -1)
         target = target.contiguous()
 
-        x_input = x_input.nan_to_num().contiguous()
-        x_input_additional = x_input_additional.nan_to_num().contiguous()
+        x_input = x_input.nan_to_num(nan=input_replacement_value).contiguous()
+        x_input_additional = x_input_additional.nan_to_num(nan=input_replacement_value).contiguous()
+
+        # add additional encoding for time slots
+        if add_timeslots_encoding == True: 
+            timeslot_values = torch.tensor([ts_encoding/(n_slots - 1) for ts_encoding in range(0, n_slots)], device=x_input_additional.device)
+            new_feature_tensor = torch.zeros((*x_input_additional.shape[0:-1], 1))
+            new_feature_tensor[:, :, 0] = timeslot_values
+            x_input_additional = torch.cat((x_input_additional, new_feature_tensor), -1)
 
         if validation_split_percentage > 0:
             def compute_day_threshold(target, train_val_rat=(1-(validation_split_percentage/100))):
@@ -382,9 +416,11 @@ class data_processing_util:
         return metadata
 
     @staticmethod
-    def add_padding(data_tuple, padding_length, padding_dim=0, label_tensor_index=-1, label_padding_value=float('nan'), input_padding_value=-1):
-        full_tuple = []
+    def add_padding(data_tuple, padding_length, padding_dim=0, label_tensor_index=-1, label_padding_value=float('nan'), input_padding_value="auto"):
+        if input_padding_value == "auto": input_padding_value = data_processing_util.padding_value
         if label_tensor_index != None: label_tensor_index = label_tensor_index if label_tensor_index >= 0 else len(data_tuple) + label_tensor_index
+
+        full_tuple = []
         for index in range(len(data_tuple)):
             # set padding size
             padding_size = list(data_tuple[index].size())

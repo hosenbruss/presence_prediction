@@ -13,21 +13,21 @@ class Transformer_V2_regressive(pl.LightningModule):
     A transformer-based model capable of performing regressive predictions of variable length. 
     It effectively attempts to first continue a given time series and to then generate values indicating the likelyhood of presences within the returned timeslots.
     
-    During training time, this model separetes the last day(s) of each input sequence and attempts to predict them. 
+    During training time, this model separates the last day(s) of each input sequence and attempts to predict them. 
     Its parameters determine the used regressive method(s), prediction step size, total prediction length and masking. All of these may have a strong impact on training results.
 
     During prediction time, functions provided by the 'model_util.py' file may be used to set this models desired prediction length. Other parameters will be loaded from the checkpoint generated during training.
     """
 
-    def __init__(self, in_dim, weather_dim, input_dim_3, hidden_dim=10, training_mode="auto-regressive", change_to_auto_regression=-1, prediction_step_length=(0,26), prediction_total_length=1, use_mask="custom step", pos_weight=1, use_optimizer="AdamW", optimizer_beta1=None, optimizer_beta2=None, weight_decay=None, fixed_learning_rate=0.001, log_LR=True, use_LR_scheduler=True, LR_scheduler_min=0.000000175, LR_scheduler_max=0.00009, LR_scheduler_convergence=0.000016, LR_increase_phase_percentage=0.05):
+    def __init__(self, future_unknown_feature_count, future_known_covariate_feature_count, input_dim_3, hidden_dim=10, positional_encoding="time2vec", add_day_feature=False, transformer_head_count=4, transformer_linear_dim=2048, transformer_layer_count=6, transformer_activiation_func="relu", transformer_layer_norm_first=False, transformer_dropout=0.1, use_combined_loss=False, training_mode="auto-regressive", change_to_auto_regression=-1, prediction_step_length=(0,26), prediction_total_length=1, use_mask="custom step", pos_weight=1, empty_slot_value=-1, use_optimizer="AdamW", optimizer_beta1=None, optimizer_beta2=None, weight_decay=None, fixed_learning_rate=0.001, log_LR=True, use_LR_scheduler=True, LR_scheduler_min=0.000000175, LR_scheduler_max=0.00009, LR_scheduler_convergence=0.000016, LR_increase_phase_percentage=0.05):
         """
         Initializes the model with the given parameters.
 
         Args:
             training_mode (str):
                 Defines the mode used for multiple internal predictions to accumelate a complete prediction of a desired length. Available values:
-                    "auto-regressive":  Following predictions are performed based on the models last outputs. Also known as "free-running". This mode is always used for productive predictions.
-                    "regressive":       Following predictions are performed based on given ground-truth values. Also known as "teacher forcing". This may speed up the training initially. This mode can only be used for training.
+                    "auto-regressive":  Subsequent predictions are performed based on the models last outputs. Also known as "free-running". This mode is always used for productive predictions.
+                    "regressive":       Subsequent predictions are performed based on given ground-truth values. Also known as "teacher forcing". This may speed up the training initially. This mode can only be used for training.
             change_to_auto_regression (float or int):
                 If set to -1, only the given training mode is used. If set to a value between 0 and 1, the training loop will switch to the auto-regressive mode after the given percentage of epochs has passed, relative to the given total amount of epochs within the Lightning trainer.
             prediction_step_length (tuple[int]):
@@ -40,20 +40,39 @@ class Transformer_V2_regressive(pl.LightningModule):
         """
         
         super(Transformer_V2_regressive, self).__init__()
-        self.time2vec = Time2Vec(in_dim, hidden_dim)
-        #self.time2vec=time2vec.Model(activation="sin",hidden_dim=hidden_dim)
-        self.transformer = nn.Transformer(hidden_dim * 2, 4, batch_first=True)
-        self.weather_embedding = nn.Linear(weather_dim, hidden_dim*2)
-        self.pos_weight = torch.tensor([pos_weight]).cuda() if torch.cuda.is_available() else torch.tensor([pos_weight])
-        self.loss_fun = nn.BCEWithLogitsLoss(pos_weight=self.pos_weight)
-        self.fc = nn.Linear(hidden_dim*2, 1)
+        extra_dim = 0
+        if add_day_feature == True: extra_dim = 1
 
+        transformer_input_dims = hidden_dim * 2
+        if positional_encoding == "time2vec":
+            self.time2vec = Time2Vec(future_unknown_feature_count, hidden_dim)
+            self.covariates_embedding = nn.Linear(future_known_covariate_feature_count + extra_dim, hidden_dim*2)
+        elif positional_encoding == "linear":
+            self.input_encoding1 = nn.Linear(future_known_covariate_feature_count + future_unknown_feature_count + extra_dim, hidden_dim * 2)
+            self.input_encoding2 = nn.Linear(hidden_dim * 2, hidden_dim * 2)
+        elif positional_encoding == None:
+            transformer_input_dims = future_known_covariate_feature_count + future_unknown_feature_count + extra_dim
+            transformer_head_count = 3 # TODO: more dynamic approach
+        else:
+            raise ValueError("Input encoding not recognized.")
+        
+        self.transformer = nn.Transformer(transformer_input_dims, nhead=transformer_head_count, dim_feedforward=transformer_linear_dim, activation=transformer_activiation_func, num_decoder_layers=transformer_layer_count, num_encoder_layers=transformer_layer_count, norm_first=transformer_layer_norm_first, dropout=transformer_dropout, batch_first=True)
+
+        self.pos_weight = torch.tensor([pos_weight]).cuda() if torch.cuda.is_available() else torch.tensor([pos_weight])
+        if use_combined_loss == True: self.transformer_loss_fun = nn.L1Loss()
+        self.loss_fun = nn.BCEWithLogitsLoss(pos_weight=self.pos_weight)
+        self.fc = nn.Linear(transformer_input_dims, 1)
+        
+        self.add_day_feature = add_day_feature
+        self.use_combined_loss = use_combined_loss
         self.training_mode = training_mode                          # supports "regressive" and "auto-regressive"
         self.change_to_auto_regression = change_to_auto_regression  # change to auto regression after percentage of the training time has passed
         self.prediction_step_length = prediction_step_length
         self.prediction_total_length = prediction_total_length
         self.use_mask = use_mask
-
+        self.empty_slot_value = empty_slot_value
+        self.positional_encoding = positional_encoding
+    
         self.use_optimizer = use_optimizer
         self.optimizer_beta1 = optimizer_beta1
         self.optimizer_beta2 = optimizer_beta2
@@ -66,19 +85,20 @@ class Transformer_V2_regressive(pl.LightningModule):
         self.LR_scheduler_convergence = LR_scheduler_convergence
         self.LR_increase_phase_percentage = LR_increase_phase_percentage
 
+        self.max_input_length = None 
+
         self.hparams["data_cut"] = self.prediction_total_length
 
         model_util.configure_logging(self, log_lr = self.log_LR)
         self.save_hyperparameters()
 
-
-    def forward(self, x, x_add=None, batch_idx=None, mode="auto-regressive", gold_token_x=None, gold_token_x_add=None, remove_empty_trailing_slots=True):
+    def forward(self, x, x_add=None, batch_idx=None, mode="auto-regressive", gold_token_x=None, gold_token_x_add=None, remove_empty_trailing_slots=True, roll_output=True, adjust_input_length=False):
         
         if x_add == None: 
             x, x_add, label = x
 
         # TODO:
-            # - Masking
+            # - Masking of padding; currently there are no padded users and a test-case must be created first. Then, appropriate masking for leading values of -1 needs to be created. The PyTorch transformer already offers masking capabilities that can then be used.
 
         # remove empty slots at the end of the input to make sure the prediction begins at the earliest given time (needs to be determined before positional encoding)
         slots_to_remove = 0
@@ -87,21 +107,19 @@ class Transformer_V2_regressive(pl.LightningModule):
                 raise ValueError("Removal of empty trailing slots is only supported for a batch size of one and is intended to be used for predictions only.")
             else:
                 slots_to_remove = self.find_trailing_empty_slots(x)
+        elif roll_output == True:
+            raise ValueError("Output may only be adjusted if empty slots are removed.")
 
-        # positional encoding
-        x = self.time2vec(x)
-        x_add = self.weather_embedding(x_add)
-        x = x + x_add                
+        # chosen positional encoding
+        x = self.encode_position(x, x_add)
+        
 
         # prepare gold tokens
         if mode == "regressive":
             if gold_token_x == None or gold_token_x_add == None: 
                 raise ValueError("Can not perform regressive mode predictions without gold tokens being provided.")
             else:
-                gold_token_x = self.time2vec(gold_token_x)
-                gold_token_x_add = self.weather_embedding(gold_token_x_add)
-                gold_token_x = gold_token_x + gold_token_x_add
-
+                gold_token_x = self.encode_position(gold_token_x, gold_token_x_add)
                 gold_token_x = gold_token_x.flatten(-3, -2)      
 
         # flatten to enable masking
@@ -115,14 +133,13 @@ class Transformer_V2_regressive(pl.LightningModule):
             x = x[..., :-slots_to_remove, :]
             if gold_token_x_add != None: gold_token_x = gold_token_x[..., :-slots_to_remove, :]
 
-        # generate next token regressively
+        # generate next values regressively
         transformer_prediction = []
         if mode == "regressive" or mode == "auto-regressive":
             # past values; starts with given values and will be expanded progressively
             past = x[..., :-prediction_step:, :]
             # last step output will be used for decoder input
             last_step_output = x[..., -prediction_step:, :] # setting this once makes the transformer always use a decoder length of prediction_step
-            # final output to be filled
 
             step_counter = 0
             for index in range(math.ceil(prediction_horizon / prediction_step)):
@@ -147,7 +164,10 @@ class Transformer_V2_regressive(pl.LightningModule):
                 elif mode == "regressive": 
                     past = torch.cat((past, last_step_output), -2)
                     last_step_output = gold_token_x[..., index*prediction_step:((index + 1) * prediction_step), :]
-                    
+
+                # cut size to match original input size
+                if adjust_input_length == True and self.max_input_length != None and past.size(-2) > self.max_input_length * prev_timeslot_count:
+                    past = past[..., last_step_output.size(-2):, :]
                     
                 # remember all results for output
                 transformer_prediction.append(step_output)
@@ -160,15 +180,16 @@ class Transformer_V2_regressive(pl.LightningModule):
 
         # drop predictions that were created extra because the step size was not divisible by the prediction horizon
         transformer_prediction = transformer_prediction[..., :prediction_horizon, :]
+        self.last_transformer_prediction = transformer_prediction
 
         # final step(s); may be expanded in the future
         output = self.fc(transformer_prediction) 
 
         # move prediction forward to account for partial days that may have been present before the prediction started (e.g. if 1/3 of a day has been provided as input, fill the remaining 2/3 with the first generated values and set the first 1/3 to nan as they don't represent a prediction)
-        if remove_empty_trailing_slots == True and slots_to_remove > 0:
+        if remove_empty_trailing_slots == True and roll_output == True:
             given_partial_day_slots = prev_timeslot_count - slots_to_remove
-            output.roll(given_partial_day_slots, dims=-2)
-            output[:given_partial_day_slots, :] = float('nan')
+            output = output.roll(given_partial_day_slots, dims=-2)
+            #output[:given_partial_day_slots, :] = float('nan')
 
         # restore original size
         new_size = list(prev_size)      # timeslots and batches should be restored to original values 
@@ -180,6 +201,8 @@ class Transformer_V2_regressive(pl.LightningModule):
 
     def training_step(self, batch, batch_idx):
         x, x_add, target = batch
+
+        self.max_input_length = x.size(-3) - self.prediction_total_length
         pred = self(
             x[..., :-self.prediction_total_length, :, :], 
             x_add[..., :-self.prediction_total_length, :, :], 
@@ -187,7 +210,8 @@ class Transformer_V2_regressive(pl.LightningModule):
             mode = self.training_mode, 
             gold_token_x = x[..., -self.prediction_total_length:, :, :], 
             gold_token_x_add = x_add[..., -self.prediction_total_length:, :, :],
-            remove_empty_trailing_slots=False
+            remove_empty_trailing_slots=False,
+            roll_output=False
         )
 
         target = target[..., -self.prediction_total_length:, :]
@@ -196,13 +220,22 @@ class Transformer_V2_regressive(pl.LightningModule):
         filtered_pred = pred.squeeze(len(pred.shape)-1)[mask]
         filtered_target = target[mask]
 
+        # calculate additional loss for transformer time series prediction
+        transformer_loss = None
+        if self.use_combined_loss == True:
+            encoded_input_x_full = self.encode_position(x, x_add)
+            transformer_target = encoded_input_x_full[..., -self.prediction_total_length:, :, :].flatten(-3, -2)
+            transformer_loss = self.transformer_loss_fun(self.last_transformer_prediction, transformer_target)
+
         loss = self.loss_fun(filtered_pred, filtered_target)
 
-        binary_pred = (pred > 0.5).int() #.type(torch.IntTensor)
+        binary_pred = (torch.sigmoid(pred) > 0.5).int() #.type(torch.IntTensor)
         filtered_binary_pred = binary_pred[mask]
 
         model_util.log(self, loss, filtered_binary_pred, filtered_target, "train")
         model_util.batch_step(self, self.log_LR, self.use_LR_scheduler)
+
+        if self.use_combined_loss == True: loss += transformer_loss/2
 
         if self.change_to_auto_regression != -1:
             if self.training_mode == "regressive":
@@ -214,6 +247,8 @@ class Transformer_V2_regressive(pl.LightningModule):
 
     def validation_step(self, batch, batch_idx):
         x, x_add, target = batch
+
+        self.max_input_length = x.size(-3) - self.prediction_total_length
         pred = self(
             x[..., :-self.prediction_total_length, :, :], 
             x_add[..., :-self.prediction_total_length, :, :], 
@@ -221,7 +256,8 @@ class Transformer_V2_regressive(pl.LightningModule):
             mode = "auto-regressive", 
             gold_token_x = x[..., -self.prediction_total_length:, :, :], 
             gold_token_x_add = x_add[..., -self.prediction_total_length:, :, :],
-            remove_empty_trailing_slots=False
+            remove_empty_trailing_slots=False,
+            roll_output=False
         )
 
         target = target[..., -self.prediction_total_length:, :]
@@ -232,7 +268,7 @@ class Transformer_V2_regressive(pl.LightningModule):
 
         loss = self.loss_fun(filtered_pred, filtered_target)
 
-        binary_pred = (pred > 0.5).int() #.type(torch.IntTensor)
+        binary_pred = (torch.sigmoid(pred) > 0.5).int() #.type(torch.IntTensor)
         filtered_binary_pred = binary_pred[mask]
 
         model_util.log(self, loss, filtered_binary_pred, filtered_target, "val")
@@ -248,6 +284,37 @@ class Transformer_V2_regressive(pl.LightningModule):
             mask[(index-1)*step_size:index * step_size] = rows
         
         return mask
+    
+    def encode_position(self, input1, input2):
+        if self.add_day_feature:
+            sequence_length = input2.size(-3)
+            positional_values = torch.tensor([day_encoding/(sequence_length - 1) for day_encoding in range(0, sequence_length)], device=input1.device)
+            new_feature_tensor = torch.zeros((*input2.shape[:-2], 1, 1), device=input1.device)
+            new_feature_tensor[..., :, 0, 0] = positional_values
+
+            repititions = [1 for each_ in new_feature_tensor.shape]
+            repititions[-2] = input2.shape[-2]
+            new_feature_tensor = new_feature_tensor.repeat(*repititions)
+            
+            input2 = torch.cat((input2, new_feature_tensor), -1)
+
+        # original time2vec
+        if self.positional_encoding == "time2vec":
+            x = self.time2vec(input1)
+            x_add = self.covariates_embedding(input2)
+            x = x + x_add                
+        # simple linear layers
+        elif self.positional_encoding == "linear":
+            x = self.input_encoding1(torch.cat((input1, input2), dim=-1))
+            x = self.input_encoding2(x)
+        # no encoding, simply concat tensors
+        elif self.positional_encoding == None:
+            x = torch.cat((input1, input2), dim=-1)
+        else:
+            raise ValueError("Input encoding not recognized.")
+        
+        return x
+
 
     def find_trailing_empty_slots(self, input_tensor):
             input_shape = input_tensor.size()
@@ -278,7 +345,7 @@ class Transformer_V2_regressive(pl.LightningModule):
             """
 
             # Method 3
-            last_nonzero_indices = torch.nonzero(input_tensor)
+            last_nonzero_indices = torch.nonzero(input_tensor - self.empty_slot_value)
             if len(last_nonzero_indices) == 0: 
                 raise ValueError("Entire input tensor is empty.")
             slot_count = (((day_count - 1) - last_nonzero_indices[-1][0].item()) * ts_count) + ((ts_count - 1) - last_nonzero_indices[-1][1].item())

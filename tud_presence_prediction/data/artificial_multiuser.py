@@ -29,10 +29,10 @@ class artificial_multiuser(data_procurer):
     Loads and processes a list of users, for each of which a list of training and validation data is returned, given in the form of TensorDatasets.
     """
 
-    user_count = 10
-    start_date = "2023-07-01"
+    user_count = 2
+    start_date = "2023-12-01"
     start_time = "08:00:00"
-    end_date = "2023-11-01"
+    end_date = "2024-03-09"
     end_time = "20:45:00"
     timeslots_per_day = 52
     used_weekdays = {0,1,2,3,4,5}
@@ -111,8 +111,8 @@ class artificial_multiuser(data_procurer):
     def _set_data_headers(self):
         data_headers = [
             #["Lat", "Long", "From Home", "From POI 1", "From POI 2", "From POI 3", "From POI 4", "From POI 5", "From POI 6", "From POI 7", "From POI 8", "FromPOI 9", "From POI 10"],
-            ["Lat", "Long", "Home-Distance"],
-            ["Not Holiday", "Is Holiday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+            ["Lat", "Long", "Home-Distance", "SD-Home-Distance"],
+            ["Not Holiday", "Is Holiday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Timeslot"],
             ["Label"]
         ]
 

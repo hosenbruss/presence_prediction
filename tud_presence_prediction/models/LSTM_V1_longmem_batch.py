@@ -16,9 +16,9 @@ class LSTM_V1_longmem_batch(pl.LightningModule):
     Based on the paper "PewLSTM: Periodic LSTM with Weather-Aware Gating Mechanism for Parking Behavior Prediction", which extends the common LSTM's initial gating mechanism to allow for better capturing of periodic patterns.
 
     """
-    def __init__(self, in_dim, weather_dim, input_dim_3, hidden_dim=10, window_size=1, pos_weight=1, use_optimizer="Adamax", fixed_learning_rate=0.001, log_LR=True, use_LR_scheduler=True, LR_scheduler_min=0.02, LR_scheduler_max=0.04, LR_scheduler_convergence=0.005, LR_increase_phase_percentage=0.6, optimizer_beta1=0.51, optimizer_beta2=0.999):
+    def __init__(self, future_unknown_feature_count, future_known_covariate_feature_count, input_dim_3, hidden_dim=10, window_size=1, pos_weight=1, use_optimizer="Adamax", fixed_learning_rate=0.001, log_LR=True, use_LR_scheduler=True, LR_scheduler_min=0.02, LR_scheduler_max=0.04, LR_scheduler_convergence=0.005, LR_increase_phase_percentage=0.6, optimizer_beta1=0.51, optimizer_beta2=0.999):
         super(LSTM_V1_longmem_batch, self).__init__()
-        self.lstm = Pew_LSTM_longmem_batch(in_dim=in_dim, hidden_dim=hidden_dim, weather_dim=weather_dim, window_size=window_size)
+        self.lstm = Pew_LSTM_longmem_batch(in_dim=future_unknown_feature_count, hidden_dim=hidden_dim, weather_dim=future_known_covariate_feature_count, window_size=window_size)
         self.pos_weight = torch.tensor([pos_weight]).cuda() if torch.cuda.is_available() else torch.tensor([pos_weight])
         self.loss_fun = torch.nn.BCEWithLogitsLoss(pos_weight=self.pos_weight)
         
@@ -60,7 +60,7 @@ class LSTM_V1_longmem_batch(pl.LightningModule):
         loss = self.loss_fun(filtered_pred, filtered_target)
         TimeProfiler.end("LSTM Loss Fun")
         
-        binary_pred = (pred > 0.5).int()
+        binary_pred = (torch.sigmoid(pred) > 0.5).int()
         filtered_binary_pred = binary_pred[mask]
 
         model_util.log(self, loss, filtered_binary_pred, filtered_target, "train")
@@ -85,7 +85,7 @@ class LSTM_V1_longmem_batch(pl.LightningModule):
 
         loss = self.loss_fun(filtered_pred, filtered_target)
         
-        binary_pred = (pred > 0.5).int()
+        binary_pred = (torch.sigmoid(pred) > 0.5).int()
         filtered_binary_pred = binary_pred[mask]
         
         model_util.log(self, loss, filtered_binary_pred, filtered_target, "val")
