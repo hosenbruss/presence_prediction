@@ -152,7 +152,7 @@ class presence_prediction:
         self.data_storage_file = data_storage_filename if data_storage_filename is not None else self.default_data_storage_file
         self.logging_mode = logging_mode if logging_mode is not None else self.default_logging_mode
         self.cloud = cloud if cloud else self.default_cloud
-        self.base_logging_directory = os.getenv("AIP_MODEL_DIR") if self.cloud else self.default_base_logging_directory
+        self.base_logging_directory = os.getenv("AIP_MODEL_DIR", self.default_base_logging_directory) if self.cloud else self.default_base_logging_directory
         self.log_base_directory = os.path.join(self.base_logging_directory,"training_results", self.model_file)
         self.workers = workers if workers is not None else self.default_worker_count
         self.accelerator = str.lower(accelerator) if accelerator is not None else self.default_accelerator

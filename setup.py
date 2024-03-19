@@ -5,7 +5,7 @@ setup(
     version="0.1.0",
     packages=find_packages(),
     package_data={
-        "presence_prediction": ["data/users/*.txt"],
+        "tud_presence_prediction": ["data/users/*.txt"],
     },
     install_requires=[
         "pytorch-lightning",
