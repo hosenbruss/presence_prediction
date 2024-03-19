@@ -5,6 +5,7 @@ import requests
 import os
 import json
 import datetime
+import pkg_resources
 
 from string import Template
 from torch.utils.data import TensorDataset
@@ -30,7 +31,7 @@ class data_processing_util:
 
     test_mode = False
     user_id_columns = ["internal_user_id", "webhook_user_id", "webhook_home_id"]
-    user_file_path = "tud_presence_prediction/data/users/ids.txt"
+    user_file_path = pkg_resources.resource_filename("tud_presence_prediction","data/users/ids.txt")
     env_var_name= "user_ids"
     urls = [f'https://rl.green-convenience.com/api/v1/positions/convert/${user_id_columns[1]}/${user_id_columns[2]}',
             f"https://rl.green-convenience.com/api/v1/positions/preprocess/${user_id_columns[1]}/${user_id_columns[2]}"]

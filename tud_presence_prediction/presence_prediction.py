@@ -1186,6 +1186,7 @@ def main():
     parser.add_argument("--accelerator", action="store", help="Used accelerator. Default value is auto, which will use CUDA cores if available, otherwise CPU. Options: 'cpu', 'gpu', 'tpu', 'ipu', 'auto'.")
     parser.add_argument("--batchsize", action="store", type=int, help="Determines how many sequences should be processed in parallel when training. This has a slight effect on training results, but is mainly useful to fully utilize available computing power by increasing batch size when additional ressources are available. Should be given in powers of two.")
     parser.add_argument("--stridesize", action="store", type=int, help="Determines how sequences are generated for training. Indicates how many days are between two subsequent input sequences of the same user. Lower values generate more variations of input sequences; this may improve generalization but will increase training time.")
+    parser.add_argument("--cloud", action="store_true",  help="If this argument is given, the logging path will be adjusted for cloud training on GCP")
 
     # additional parameters for both training and predictions
     parser.add_argument("--version", action="store", help="Mandatory to perform a prediction, optional for training. Must contain the lightning version number of the directory containting the desired .ckpt file. This file will be used to reconstruct a trained model.")
@@ -1251,7 +1252,8 @@ def main():
         batch_size = processed_args["batchsize"],
         sequence_size = processed_args["sequencesize"],
         stride_size = processed_args["stridesize"],
-        accelerator = processed_args["accelerator"]
+        accelerator = processed_args["accelerator"],
+        cloud=processed_args["cloud"]
     )
 
     if processed_args["train"]: 
