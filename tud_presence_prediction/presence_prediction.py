@@ -20,6 +20,7 @@ from torch.utils.data import DataLoader, ConcatDataset
 from sklearn.metrics import precision_score, accuracy_score
 
 import tud_presence_prediction.helpers.logging 
+from tud_presence_prediction.helpers.cloud import Cloud
 from tud_presence_prediction.data.internal.data_processing import data_processing_util
 from tud_presence_prediction.data.internal.global_ts_dataset import global_timeseries_dataset
 from tud_presence_prediction.models.internal.model_util import model_util
@@ -55,7 +56,6 @@ class presence_prediction:
     default_data_time_shift = None
     default_find_learning_rate = False              # attempt to dynamically find an optimal fixed learning rate.
     default_cloud = False
-    default_base_logging_directory = "tud_presence_prediction"
 
     # developer settings
     shuffle_batch_contents = True
@@ -152,8 +152,7 @@ class presence_prediction:
         self.data_storage_file = data_storage_filename if data_storage_filename is not None else self.default_data_storage_file
         self.logging_mode = logging_mode if logging_mode is not None else self.default_logging_mode
         self.cloud = cloud if cloud else self.default_cloud
-        self.base_logging_directory = os.getenv("AIP_MODEL_DIR", self.default_base_logging_directory) if self.cloud else self.default_base_logging_directory
-        self.log_base_directory = os.path.join(self.base_logging_directory,"training_results", self.model_file)
+        self.log_base_directory = os.path.join("tud_presence_prediction","training_results", self.model_file)
         self.workers = workers if workers is not None else self.default_worker_count
         self.accelerator = str.lower(accelerator) if accelerator is not None else self.default_accelerator
         self.extrapolation = extrapolation if extrapolation is not None else self.default_extrapolation
@@ -557,6 +556,12 @@ class presence_prediction:
 
         self.logger.info(f"Training ended.")
         self.logger.show_graph_permanently()
+
+        #upload trainig results to GCP
+        if self.cloud:
+            cloud_directory = os.getenv("AIP_MODEL_DIR")
+            self.logger.info(f"Starting uploading model checkpoits annd logs to {cloud_directory} ")
+            Cloud.upload_folder(self.log_directory,self.model_file,cloud_directory,self.logger)
 
         return self.logger.logging_directory
 
