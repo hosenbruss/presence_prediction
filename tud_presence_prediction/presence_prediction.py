@@ -268,7 +268,7 @@ class presence_prediction:
         self.logger.info(f"Find learning rate dynamically: '{self.find_learning_rate}'" + (" was given. " if find_learning_rate is not None else " was used by default."))
         self.logger.info(f"Number of epochs for training: '{self.epochs}'" + (" was given. " if epochs is not None else " was used by default."))
         self.logger.info(f"Version: '{self.version}'" + (" was given. " if version is not None else " was given, starting with fresh model."))
-
+        self.logger.info("Cloud mode" if self.cloud else "Local mode")
 
         # initialize data procurer
         self.logger.headline(f"Loading data procurer '{self.data_procurer_file}'")
