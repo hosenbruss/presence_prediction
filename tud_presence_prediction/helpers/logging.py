@@ -91,12 +91,15 @@ class logger(Callback):
         self._console_log(log_text, True)
         self._file_log(log_text, True)
 
-    def start_auto_graph(self, lightning_model, max_epochs, data_loader, show_graph, save_graph):
+    def start_auto_graph(self, lightning_model, max_epochs, data_loader, show_graph, save_graph, cloud=False):
         if self.mode < logger_mode.FULL: return
         if self.current_plot_figure != None: raise NotImplemented("Only one graph at a time supported for now. ")
 
         if not plt.isinteractive: plt.ion()
-        matplotlib.use('TkAgg')
+        if cloud:
+            matplotlib.use('Agg')
+        else:
+            matplotlib.use('TkAgg')
 
         # calculate step size for horizontal grid lines
         max_points = max_epochs

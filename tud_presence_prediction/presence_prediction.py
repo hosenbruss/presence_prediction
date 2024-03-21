@@ -545,7 +545,7 @@ class presence_prediction:
             self.logger.info(f"Model does not support dynamic adjustment of label weights. Used weights: {hard_pos_weights}.")
             
         # start visual logging
-        self.logger.start_auto_graph(self.model, self.epochs, None, self.live_show_graph, self.live_save_graph)
+        self.logger.start_auto_graph(self.model, self.epochs, None, self.live_show_graph, self.live_save_graph, self.cloud)
 
         # fit model
         self.trainer.fit(self.model, train_dataloaders=self.train_dataloader, val_dataloaders=self.val_dataloader)
