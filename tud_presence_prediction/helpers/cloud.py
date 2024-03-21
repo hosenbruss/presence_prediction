@@ -4,7 +4,7 @@ import os
 
 class Cloud:
     """
-    Provides functions necessary for training
+    Provides functions necessary for training on cloud
     """
 
     @staticmethod
@@ -31,3 +31,14 @@ class Cloud:
                 blob.upload_from_filename(local_path)
                 if logger:
                     logger.info(f"Uploaded {local_path} to {blob_name}")
+
+    @staticmethod
+    def get_bucket_path(model_path):
+        path_components = model_path.split("/")
+        filtered_components = [
+            comp for comp in path_components if comp and comp != "gs:"
+        ]
+        bucket_name = "/".join(filtered_components[:-2])
+        bucket_path = f"gs://{bucket_name}/"
+
+        return bucket_path

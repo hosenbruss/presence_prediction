@@ -559,7 +559,7 @@ class presence_prediction:
 
         #upload trainig results to GCP
         if self.cloud:
-            cloud_directory = os.getenv("AIP_MODEL_DIR")
+            cloud_directory = Cloud.get_bucket_path(os.getenv("AIP_MODEL_DIR"))
             self.logger.info(f"Starting uploading model checkpoits annd logs to {cloud_directory} ")
             Cloud.upload_folder(self.log_directory,self.model_file,cloud_directory,self.logger)
 

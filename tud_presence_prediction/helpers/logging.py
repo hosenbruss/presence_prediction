@@ -398,7 +398,8 @@ class logger(Callback):
             
         full_content += "\n"
         full_content += self._get_current_overview_line(lightning_model)
-
+        
+        os.makedirs(os.path.dirname(overview_filename), exist_ok=True)
         with open(overview_filename, 'a+', encoding="UTF-8") as overview_file:
             overview_file.write(full_content)
 
