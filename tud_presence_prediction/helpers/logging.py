@@ -5,6 +5,7 @@ import matplotlib
 import matplotlib.pyplot as plt
 import pytorch_lightning as pl
 import datetime
+import pkg_resources
 
 from pytorch_lightning.callbacks import Callback
 from cycler import cycler
@@ -357,7 +358,7 @@ class logger(Callback):
         #result = directories[0:-2]
         #result = os.path.join(*result) #if len(result) > 1 else result[0]
 
-        result = self.base_results_path
+        result = pkg_resources.resource_filename("tud_presence_prediction",self.base_results_path)
 
         return result
 
