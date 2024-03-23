@@ -22,18 +22,24 @@ class Cloud:
         - destination_folder: The destination path in the GCS bucket.
         """
 
+        next_version = Cloud.get_latest_version(model_name,logger)
+
         for root, _, files in os.walk(source_folder):
             for file in files:
                 local_path = os.path.join(root, file)
                 relative_path = os.path.relpath(
                     local_path, start=os.path.dirname(source_folder)
                 )
-                blob_name = os.path.join(destination_folder, model_name, relative_path)
+                updated_relative_path = relative_path.replace('version_0', f'version_{next_version}')
+                blob_name = os.path.join(destination_folder, model_name, updated_relative_path)
                 blob = storage.Blob.from_string(blob_name, client=Cloud.storage_client)
 
                 blob.upload_from_filename(local_path)
                 if logger:
                     logger.info(f"Uploaded {local_path} to {blob_name}")
+
+        if logger:
+            logger.info(f"Finished uploading folder {source_folder} as version {next_version}")
 
     @staticmethod
     def get_bucket_name():
@@ -53,7 +59,7 @@ class Cloud:
         return bucket_path
 
     @staticmethod
-    def get_latest_version(model_name, logger= None):
+    def get_next_version(model_name, logger= None):
         """Get the latest version number for the given model."""
         bucket = Cloud.storage_client.get_bucket(Cloud.get_bucket_name())
         prefix = f"{model_name}/" #version_
@@ -69,4 +75,4 @@ class Cloud:
                 max_version = max(max_version, version_num)
         if Cloud.debug_cloud:
                 logger.info(f"Latest version: {max_version}")
-        return max_version
+        return max_version + 1
