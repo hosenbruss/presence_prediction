@@ -22,7 +22,7 @@ class Cloud:
         - destination_folder: The destination path in the GCS bucket.
         """
 
-        next_version = Cloud.get_latest_version(model_name,logger)
+        next_version = Cloud.get_next_version(model_name,logger)
 
         for root, _, files in os.walk(source_folder):
             for file in files:
