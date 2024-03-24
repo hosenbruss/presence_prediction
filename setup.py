@@ -2,7 +2,7 @@ from setuptools import setup, find_packages
 
 setup(
     name="tud-presence-prediction",
-    version="0.1.0",
+    version="0.1.1",
     packages=find_packages(),
     package_data={
         "tud_presence_prediction": ["data/users/*.txt"],
