@@ -63,8 +63,8 @@ class dynamic_singleuser(data_procurer):
     def _set_data_headers(self):
         data_headers = [
             #["Lat", "Long", "From Home", "From POI 1", "From POI 2", "From POI 3", "From POI 4", "From POI 5", "From POI 6", "From POI 7", "From POI 8", "FromPOI 9", "From POI 10"],
-            ["Lat", "Long", "Home-Distance"],
-            ["Not Holiday", "Is Holiday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+            ["Lat", "Long", "Home-Distance", "SD-Home-Distance"],
+            ["Not Holiday", "Is Holiday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Timeslot"],
             ["Label"]
         ]
 

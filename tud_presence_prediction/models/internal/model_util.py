@@ -20,18 +20,20 @@ class model_util:
     model_prediction_step_length_variable = "prediction_step_length" 
     model_mask_variable = "use_mask"                                # a model's attribute that determines which type of masking a model uses. Different models may implement different values for this variable.
     model_pos_weight_function = "adjust_pos_weights"                # a model's function to adjust pos weights.
+    model_input_length_variable = "max_input_length"             # a models attribute that determines the sequence length that is desired to be used internally if the model alters sequence lengths
 
     @staticmethod
     def configure_logging(model: pl.LightningModule, log_lr=False, use_val_loop=None, use_testing_loop=None, use_prediction_loop=None):
         model.visual_metrics = dict()
-        if log_lr: 
-            model.visual_metrics["Learning rate"] = []
-            model.graph_lr_multiplier = 1
 
         model_util.enable_loop(model, "train")
         if use_val_loop: model_util.enable_loop(model, "val")
         if use_testing_loop: model_util.enable_loop(model, "test")
         if use_prediction_loop: model_util.enable_loop(model, "pred")
+
+        if log_lr: 
+            model.visual_metrics["Relative LR"] = []
+            model.graph_lr_multiplier = 1
 
 
     @staticmethod
@@ -94,7 +96,7 @@ class model_util:
     @staticmethod
     def batch_step(model: pl.LightningModule, log_LR, use_LR_scheduler):
         if log_LR and model.trainer: 
-            model.visual_metrics["Learning rate"].append(model.trainer.optimizers[0].param_groups[0]["lr"] * model.graph_lr_multiplier)
+            model.visual_metrics["Relative LR"].append(model.trainer.optimizers[0].param_groups[0]["lr"] * model.graph_lr_multiplier)
         if use_LR_scheduler:
             model.lr_schedulers().step()
 
@@ -178,6 +180,11 @@ class model_util:
     def get_model_data_cut(model):
         data_cut_value = model.hparams.get(model_util.model_data_cut_hparam, None)
         return data_cut_value
+
+    @staticmethod
+    def set_model_desired_input_length(model, desired_input_length):
+        if hasattr(model, model_util.model_input_length_variable):
+            setattr(model, model_util.model_input_length_variable, desired_input_length)
 
 
     # --- functions for all models ---

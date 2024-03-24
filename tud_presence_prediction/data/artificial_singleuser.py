@@ -25,15 +25,17 @@ class artificial_singleuser(data_procurer):
     Loads and processes a users training and validation data, given in the form of TensorDatasets.
     """
 
-    start_date = "2023-07-01"
+    start_date = "2023-12-01"
     start_time = "08:00:00"
-    end_date = "2023-11-01"
+    end_date = "2024-03-09"
     end_time = "20:45:00"
     timeslots_per_day = 52
     used_weekdays = {0,1,2,3,4,5}
     max_regular_absences = 18           # Maximum of weekly external locations a user may visit. Exact number is determined at random for every user.
     max_home_timeslots = 14             # Maximum of how long the user will stay at home after each regular absence.
     irregular_absences = False          # If True, irregular absences are generated in addition to regular ones. Up to one per month, for between 3 and 14 days at a time, decided at random, somewhere within each 30 day window. Untested!
+
+    cut_last_day_to = 40                # amount of timeslots the last day should be reduced to in order to simulate partial days for a following prediction
 
     generate_readable_fields = True     # Generates additional fields that for manual analysis in CSV files
 
@@ -63,6 +65,12 @@ class artificial_singleuser(data_procurer):
 
         # generate data
         i_user_home, i_user_data, i_day_count, i_week_count, i_external_locations_count, i_irregular_absences_count, i_average_presence_duration = artificial_data_util.generate_user(artifical_user_id, self.start_date, self.start_time, self.end_date, self.end_time, self.timeslots_per_day, self.used_weekdays, self.max_regular_absences, self.max_home_timeslots, self.irregular_absences, self.generate_readable_fields)
+
+        if self.cut_last_day_to != None:
+            last_timeslots = self.timeslots_per_day - self.cut_last_day_to
+            if last_timeslots > 0:
+                i_user_data.iloc[-last_timeslots:] = float('nan')
+            self.logger.info(f" - Cutting last day from slot: {last_timeslots}")
 
         # save user
         user_homes.append(i_user_home)
@@ -108,8 +116,8 @@ class artificial_singleuser(data_procurer):
     def _set_data_headers(self):
         data_headers = [
             #["Lat", "Long", "From Home", "From POI 1", "From POI 2", "From POI 3", "From POI 4", "From POI 5", "From POI 6", "From POI 7", "From POI 8", "FromPOI 9", "From POI 10"],
-            ["Lat", "Long", "Home-Distance"],
-            ["Not Holiday", "Is Holiday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+            ["Lat", "Long", "Home-Distance", "SD-Home-Distance"],
+            ["Not Holiday", "Is Holiday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Timeslot"],
             ["Label"]
         ]
 

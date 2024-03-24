@@ -26,6 +26,10 @@ class logger(Callback):
     - info() for general information
     - headline() for headlines
     - critical() for very important messages
+
+    Additionally offers general graph functionality:
+    - Function to stylize any graph to fit the general theme (plot line colors must be set manually)
+    - Function to plot any users presence
     """
 
     use_style = True
@@ -39,14 +43,11 @@ class logger(Callback):
     beige_colors = ["#FFFFFF", "#eae5de", "#d0c7b6"]
     blue_colors = ["#F8F9FA", "#DADCE0", "#BDC1C6", "#9AA0A6"] 
     pink_colors = ["#f3dfee", "#f2bec6", "#e4a38c"]
-    # WORK IN PROGRESS, will be removed later!
-    # blue: # https://coolors.co/f8f9fa-e9ecef-dee2e6-ced4da-adb5bd-6c757d-495057-343a40-212529
-    # stronger blue: https://coolors.co/012a4a-013a63-01497c-014f86-2a6f97-2c7da0-468faf-61a5c2-89c2d9-a9d6e5
-    # green: https://coolors.co/d8f3dc-b7e4c7-95d5b2-74c69d-52b788-40916c-2d6a4f-1b4332-081c15
-    # brighter blue: https://coolors.co/edf2fb-e2eafc-d7e3fc-ccdbfd-c1d3fe-b6ccfe-abc4ff^
-    # gradients: https://mycolor.space/gradient?ori=to+right+top&hex=%23FFFFFF&hex2=%23C6B391&sub=1
-    line_styles = ["solid", (0, (1, 1)), (0, (5, 1)), (0, (1, 10))]
-    line_width = 2
+    variety_colors = ["#D2E6F0", "#d0c7b6", "#FFFFFF", "#000000"] # alt. beige: #eae5de, #F7EEDF  #alt blue #C8F2FF, #D2E6F0
+    line_styles = ["solid", (0, (1, 0.5)), (0, (0.5, 0.1)), (0, (5, 1)), (0, (1, 10))]
+    marker_styles = ["v", "d", "o", "1"]
+    marker_size = 4
+    line_widths = [1.5, 0.5, 0.5]
 
     def __init__(self, mode, logging_directory=None, experiment_version=None, use_time_profiler=False):
         self.logging_directory = logging_directory
@@ -91,7 +92,7 @@ class logger(Callback):
         self._console_log(log_text, True)
         self._file_log(log_text, True)
 
-    def start_auto_graph(self, lightning_model, max_epochs, data_loader, show_graph, save_graph, cloud=False):
+    def start_training_graph(self, lightning_model, max_epochs, data_loader, show_graph, save_graph, cloud=False):
         if self.mode < logger_mode.FULL: return
         if self.current_plot_figure != None: raise NotImplemented("Only one graph at a time supported for now. ")
 
@@ -128,19 +129,56 @@ class logger(Callback):
 
         self.live_show_graph = show_graph
         self.live_save_graph = save_graph
-        self._update_graph(lightning_model)
+        self._update_training_graph(lightning_model)
 
-    def save_graph(self):
+    def save_training_graph(self):
         if self.mode < logger_mode.FULL: return
         if self.current_plot_figure == None: raise ModuleNotFoundError("Can not save figure before creating it.")
 
         additional_filename = "_user" + str(self.user_number) if self.user_number != None else ""
-        self.current_plot_figure.savefig(self.logging_directory + os.path.sep + self.image_name.format(name_addition = additional_filename))
+        self.current_plot_figure.savefig(self.logging_directory + os.path.sep + self.image_name.format(name_addition = additional_filename), bbox_inches='tight')
     
-    def show_graph_permanently(self):
+    def show_training_graph_permanently(self):
         if self.live_show_graph: plt.pause(100000)
 
-    def _update_graph(self, lightning_model):
+    def generate_user_presence_graph(self, user_presences_baseline, user_presences_1=None, user_presences_2=None, title=None, timeslots_per_day=52):
+        import matplotlib.patheffects as pe
+
+        self._set_plot_style()
+        plt.figure()
+        temp_ax = plt.gca()
+        temp_fig = plt.gcf()
+        self._set_plot_style(temp_ax, temp_fig)
+
+        if title != None: plt.title(title)
+
+        baseline_presence_plot = plt.plot(user_presences_baseline, label="Real presence", lw=4, color="#000000", zorder=1, path_effects=[pe.Stroke(linewidth=5, foreground='#ffffff'), pe.Normal()])[0]
+        self._decorate_line(baseline_presence_plot, temp_ax, 1.5, "#ffffff")
+        
+        if user_presences_1 is not None: 
+            user_presence_plot_1 = plt.plot(user_presences_1, label="Predicted presence", lw=2, color="#ffffff", zorder=10)[0]
+            self._decorate_line(user_presence_plot_1, temp_ax, 0.3, "#ffffff")
+        if user_presences_2 is not None: 
+            user_presence_plot_2 = plt.plot(user_presences_2, label="Other Presence", lw=1, color=self.variety_colors[1], zorder=20)[0]
+            self._decorate_line(user_presence_plot_2, temp_ax, 0)
+
+        
+            
+        temp_ax.xaxis.set_major_locator(plt.MultipleLocator(timeslots_per_day*6))
+        temp_ax.xaxis.set_minor_locator(plt.MultipleLocator(timeslots_per_day))
+        temp_ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda x_val, x_pos: int(x_val/timeslots_per_day)))
+        temp_ax.xaxis.set_label_text(f"Day")
+        temp_ax.set_ylim(-0.3, 1.3)
+        temp_ax.yaxis.set_ticks([0, 1])
+        temp_ax.yaxis.set_ticklabels(["Absent", "Present"])
+        
+        temp_ax.grid(which='minor', alpha=0.1)
+        temp_fig.set_size_inches(15, 10)
+        plt.legend(loc="upper right") 
+
+        
+
+    def _update_training_graph(self, lightning_model):
         if not lightning_model or not lightning_model.visual_metrics: return
         if self.mode < logger_mode.FULL: return
 
@@ -153,20 +191,22 @@ class logger(Callback):
 
         train_metric_count = 0
         val_metric_count = 0
-        for graph_metric in lightning_model.visual_metrics:
+        for graph_index, graph_metric in enumerate(lightning_model.visual_metrics):
 
             metric_set_type = 0 if "training" in str(graph_metric).lower() else (1 if "validation" in str(graph_metric).lower() else 2)
             metric_type = 0 if "precision" in str(graph_metric).lower() else (1 if "accuracy" in str(graph_metric).lower() else (2 if "loss" in str(graph_metric) else 3))
             
-            metric_color = self.pink_colors[metric_type] if metric_set_type == 0 else (self.blue_colors[metric_type] if metric_set_type == 1 else "#000000")
+            metric_color = self.variety_colors[metric_type] #self.pink_colors[metric_type] if metric_set_type == 0 else (self.blue_colors[metric_type] if metric_set_type == 1 else "#000000")
             metric_line_style = self.line_styles[metric_set_type]
+            metric_line_width = self.line_widths[metric_set_type]
+            metric_marker = self.marker_styles[metric_type]
 
             if metric_set_type == 0: train_metric_count += 1
             elif metric_set_type == 1: val_metric_count += 1
 
             # add new lines if model added new metric
             if graph_metric not in self.current_plot_lines:
-                new_plot, = self.current_plot_ax.plot([], [], lw=self.line_width, label=graph_metric, marker='o', markersize=3, markevery=(1, self.horizontal_grid_steps), color=metric_color, linestyle=metric_line_style)
+                new_plot, = self.current_plot_ax.plot([], [], lw=metric_line_width, zorder=(graph_index+1)*10, label=graph_metric, marker=metric_marker, markersize=self.marker_size, markevery=(1, self.horizontal_grid_steps), color=metric_color, linestyle=metric_line_style)
                 self.current_plot_lines[graph_metric] = new_plot
 
             used_metric_data = self.get_metric_averages(lightning_model, graph_metric)
@@ -208,10 +248,11 @@ class logger(Callback):
                     text_offset = (-8,-2)
 
                     used_desc = "Error"
-                self.current_annotations.append(self.current_plot_ax.annotate(used_desc, (index + self.starting_epoch - 1, used_data_point), fontsize=7, xytext=text_offset, textcoords="offset points"))
+                self.current_annotations.append(self.current_plot_ax.annotate(used_desc, (index + self.starting_epoch - 1, used_data_point), fontsize=7, xytext=text_offset, textcoords="offset points", zorder=100))
                 
 
-        if last_metric_count != len(self.current_plot_lines): self.current_plot_figure.legend()
+        if last_metric_count != len(self.current_plot_lines): 
+            self.current_plot_figure.legend(loc='lower center', bbox_to_anchor=(0.5, -0.05), ncol=7, fancybox=True, shadow=True, frameon=True, borderpad=0.6, labelspacing=0, handleheight=-0.3, framealpha=0.5, facecolor=(0.094, 0.098, 0.101, 0.6), columnspacing=1.9, handletextpad=0.6, edgecolor=(0.094, 0.098, 0.101, 1))
 
         if self.live_show_graph: plt.pause(0.1)
 
@@ -220,57 +261,73 @@ class logger(Callback):
         if plot_fig == None: plot_fig = self.current_plot_figure
 
         plt.style.use("seaborn-dark")
-        bg_color = 0.094, 0.098, 0.101
+        bg_color = 0.094, 0.098, 0.101, 0.6
         for param in ['figure.facecolor', 'axes.facecolor', 'savefig.facecolor']:
-            plt.rcParams[param] = '#48494B' 
+            plt.rcParams[param] = (0.094, 0.098, 0.101, 0) #'#48494B' 
         for param in ['text.color', 'axes.labelcolor']:
             plt.rcParams[param] = '0.99'
         for param in ['xtick.color', 'ytick.color']:
             plt.rcParams[param] = '0.66'
 
-        plot_ax.grid(color='#666666') 
-        plot_ax.set_facecolor(bg_color)
-        plot_fig.set_facecolor(bg_color)
+        if plot_ax != None and plot_fig != None:
+            plot_ax.grid(color='#666666') 
+            plot_ax.set_facecolor(bg_color)
+            plot_fig.set_facecolor(bg_color)
 
-        plot_ax.xaxis.label.set_color('white')
-        plot_ax.yaxis.label.set_color('white')
-        if hasattr(plot_ax, "zaxis"): plot_ax.zaxis.label.set_color('white')
+            plot_ax.xaxis.label.set_color('white')
+            plot_ax.yaxis.label.set_color('white')
+            if hasattr(plot_ax, "zaxis"): plot_ax.zaxis.label.set_color('white')
 
-        plot_ax.tick_params(axis='x', colors='white')
-        plot_ax.tick_params(axis='y', colors='white')
-        if hasattr(plot_ax, "zaxis"): plot_ax.tick_params(axis='z', colors='white')
+            plot_ax.tick_params(axis='x', colors='white')
+            plot_ax.tick_params(axis='y', colors='white')
+            if hasattr(plot_ax, "zaxis"): plot_ax.tick_params(axis='z', colors='white')
 
-        if hasattr(plot_ax, "zaxis"): 
-            plot_ax.xaxis.pane.fill = False
-            plot_ax.yaxis.pane.fill = False
-            plot_ax.zaxis.pane.fill = False
+            if hasattr(plot_ax, "zaxis"): 
+                plot_ax.xaxis.pane.fill = False
+                plot_ax.yaxis.pane.fill = False
+                plot_ax.zaxis.pane.fill = False
 
-        if hasattr(plot_ax, "zaxis"):
-            plot_ax.zaxis.pane.set_edgecolor('w')
-            plot_ax.xaxis.pane.set_edgecolor('w')
-            plot_ax.yaxis.pane.set_edgecolor('w')
+            if hasattr(plot_ax, "zaxis"):
+                plot_ax.zaxis.pane.set_edgecolor('w')
+                plot_ax.xaxis.pane.set_edgecolor('w')
+                plot_ax.yaxis.pane.set_edgecolor('w')
 
 
-        plot_ax.spines['left'].set_color('white')
-        plot_ax.spines['bottom'].set_color('white')
+            plot_ax.spines['left'].set_color('white')
+            plot_ax.spines['bottom'].set_color('white')
 
-    def _decorate_line(self, drawn_line):
+
+
+    def _decorate_line(self, drawn_line, drawing_ax=None, glow_size=None, glow_color=None, use_color_change=True):
+        if drawing_ax == None: drawing_ax = self.current_plot_ax
+
         n_lines = 8
-        diff_linewidth = self.line_width/2 # 1.05
-        alpha_value = 0.03
-        original_color = matplotlib.colors.to_rgb(drawn_line.get_color())
+        alpha_value = 0.025
+        original_color = matplotlib.colors.to_rgb(drawn_line.get_color() if glow_color == None else glow_color)
+        original_linewidth = drawn_line.get_lw()
+        diff_linewidth = original_linewidth/1.5 if glow_size == None else glow_size
+        color_change = (((1 - (sum(original_color)/3))/n_lines) / 2) if use_color_change == True else 1
 
         for n in range(1, n_lines+1):
-            new_deco_plot, = self.current_plot_ax.plot(
+            i_color = tuple([min(1, color_component + (color_change*n)) for color_component in original_color])
+            i_alpha = alpha_value
+            if n == 1: 
+                i_color = "#000000"
+                i_alpha = 0.2
+
+            new_deco_plot, = drawing_ax.plot(
                 drawn_line.get_xdata(True),
                 drawn_line.get_ydata(True),
-                #marker='o',
-                linewidth=self.line_width+(diff_linewidth*n),
-                alpha=alpha_value,
+                marker=drawn_line.get_marker(),
+                linewidth=original_linewidth+(diff_linewidth*n),
+                alpha=i_alpha,
+                zorder=drawn_line.zorder - n,
+                markevery=(1, self.horizontal_grid_steps),
+                markersize=self.marker_size,
                 #legend=False,
-                color=tuple([min(1, color_component * (1.1**n)) for color_component in original_color])
+                color=i_color
             )
-            self.current_decorations.append(new_deco_plot)
+            if drawing_ax == self.current_plot_ax: self.current_decorations.append(new_deco_plot)
 
     def _remove_decorations(self):     
         removed_decos = []
@@ -297,12 +354,13 @@ class logger(Callback):
         if file_friendly == True: return (f"{self.model_name}-{self.data_procurer_name}-Version_{version}_{datetime.date.today().strftime('%d.%m.%Y')}").title()
 
 
-    def set_experiment_info(self, log_dir, experiment_version, model_name, data_procurer_name, loading_locally):
+    def set_experiment_info(self, log_dir, experiment_version, model_name, data_procurer_name, loading_locally, filename=None):
         self.logging_directory = log_dir
         self.current_experiment_version = experiment_version
         self.model_name = model_name
         self.data_procurer_name = data_procurer_name
         self.loading_locally = loading_locally
+        if filename != None: self.text_name = filename + self.text_name
 
     def set_starting_epoch(self, starting_epoch):
         self.starting_epoch = starting_epoch
@@ -471,8 +529,8 @@ class logger(Callback):
     def on_train_epoch_end(self, lightning_trainer, lightning_model):
         # update graph if its active
         if self.live_show_graph or self.live_save_graph:
-            self._update_graph(lightning_model)
-            if self.current_plot_figure != None: self.save_graph()
+            self._update_training_graph(lightning_model)
+            if self.current_plot_figure != None: self.save_training_graph()
 
         # update version overview
         self._update_version_overview(lightning_model)

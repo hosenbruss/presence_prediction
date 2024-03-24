@@ -16,7 +16,7 @@ if action == "train":
 
         logging_mode="full",        # may be switched to "text" if image generation causes issues on servers
         extrapolation="none",       
-        epochs=600                  # exemplary value
+        epochs=20                   # examplary value; sensical values depend on the performance of the performance of a validation split, for which large amounts of reliable data are crucial.
     )
 
     test_presence_prediction.train()

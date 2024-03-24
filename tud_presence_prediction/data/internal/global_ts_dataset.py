@@ -147,13 +147,12 @@ class global_timeseries_dataset(Dataset):
         # get slice of data for this idx
         data_slice = self.datasets[idx_info["dataset_index"]][idx_info["sequence_start"]:idx_info["sequence_end"]]
 
-        # return slice
+        # add padding if needed
         if idx_info["padding"] != None and idx_info["padding"] > 0:
-            # return the slice plus padding
-            return data_processing_util.add_padding(data_slice, idx_info["padding"], self.padding_dim)
-        else:
-            # return only the slice directly
-            return data_slice
+            data_slice = data_processing_util.add_padding(data_slice, idx_info["padding"], self.padding_dim)
+
+        # return slice
+        return data_slice
        
 
     def __len__(self):
