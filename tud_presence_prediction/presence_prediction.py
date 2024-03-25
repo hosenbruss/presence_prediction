@@ -20,7 +20,6 @@ from torch.utils.data import DataLoader, ConcatDataset
 from sklearn.metrics import precision_score, accuracy_score
 
 import tud_presence_prediction.helpers.logging 
-from tud_presence_prediction.helpers.cloud import Cloud
 from tud_presence_prediction.data.internal.data_processing import data_processing_util
 from tud_presence_prediction.data.internal.global_ts_dataset import global_timeseries_dataset
 from tud_presence_prediction.models.internal.model_util import model_util
@@ -557,6 +556,7 @@ class presence_prediction:
 
         #upload trainig results to GCP
         if self.cloud:
+            from tud_presence_prediction.helpers.cloud import Cloud
             cloud_directory = Cloud.get_bucket_path()
             self.logger.info(f"Starting uploading model checkpoits annd logs to {cloud_directory} ")
             Cloud.upload_folder(self.log_directory,self.model_file,cloud_directory,self.logger)
