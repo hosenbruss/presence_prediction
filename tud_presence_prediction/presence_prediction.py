@@ -239,7 +239,8 @@ class presence_prediction:
             self.used_precision = "medium"
         else:
             self.used_precision = "highest"
-        torch.set_float32_matmul_precision(self.used_precision) # torch recommends this
+        if not self.cloud:
+            torch.set_float32_matmul_precision(self.used_precision) # torch recommends this
 
         # log all given information
         self.logger.headline("Initializing new presence prediction")
