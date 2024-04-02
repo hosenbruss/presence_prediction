@@ -42,9 +42,9 @@ class logger(Callback):
     beige_colors = ["#FFFFFF", "#eae5de", "#d0c7b6"]
     blue_colors = ["#F8F9FA", "#DADCE0", "#BDC1C6", "#9AA0A6"] 
     pink_colors = ["#f3dfee", "#f2bec6", "#e4a38c"]
-    variety_colors = ["#D2E6F0", "#d0c7b6", "#FFFFFF", "#000000"] # alt. beige: #eae5de, #F7EEDF  #alt blue #C8F2FF, #D2E6F0
+    variety_colors = ["#D2E6F0", "#d0c7b6", "#FFFFFF", "#000000", "#e4a38c"] # alt. beige: #eae5de, #F7EEDF  #alt blue #C8F2FF, #D2E6F0
     line_styles = ["solid", (0, (1, 0.5)), (0, (0.5, 0.1)), (0, (5, 1)), (0, (1, 10))]
-    marker_styles = ["v", "d", "o", "1"]
+    marker_styles = ["v", "d", "o", "1", "8"]
     marker_size = 4
     line_widths = [1.5, 0.5, 0.5]
 
@@ -169,7 +169,7 @@ class logger(Callback):
         temp_ax.yaxis.set_ticklabels(["Absent", "Present"])
         
         temp_ax.grid(which='minor', alpha=0.1)
-        temp_fig.set_size_inches(15, 10)
+        temp_fig.set_size_inches(15, 7)
         plt.legend(loc="upper right") 
 
         
@@ -187,10 +187,11 @@ class logger(Callback):
 
         train_metric_count = 0
         val_metric_count = 0
+        unknown_type_count = 0
         for graph_index, graph_metric in enumerate(lightning_model.visual_metrics):
 
             metric_set_type = 0 if "training" in str(graph_metric).lower() else (1 if "validation" in str(graph_metric).lower() else 2)
-            metric_type = 0 if "precision" in str(graph_metric).lower() else (1 if "accuracy" in str(graph_metric).lower() else (2 if "loss" in str(graph_metric) else 3))
+            metric_type = 0 if "precision" in str(graph_metric).lower() else (1 if "accuracy" in str(graph_metric).lower() else (2 if "loss" in str(graph_metric) else (3 if "LR" in str(graph_metric) else 4 + unknown_type_count)))
             
             metric_color = self.variety_colors[metric_type] #self.pink_colors[metric_type] if metric_set_type == 0 else (self.blue_colors[metric_type] if metric_set_type == 1 else "#000000")
             metric_line_style = self.line_styles[metric_set_type]
@@ -199,6 +200,7 @@ class logger(Callback):
 
             if metric_set_type == 0: train_metric_count += 1
             elif metric_set_type == 1: val_metric_count += 1
+            if metric_type > 2: unknown_type_count += 1
 
             # add new lines if model added new metric
             if graph_metric not in self.current_plot_lines:
@@ -248,16 +250,24 @@ class logger(Callback):
                 
 
         if last_metric_count != len(self.current_plot_lines): 
-            self.current_plot_figure.legend(loc='lower center', bbox_to_anchor=(0.5, -0.05), ncol=7, fancybox=True, shadow=True, frameon=True, borderpad=0.6, labelspacing=0, handleheight=-0.3, framealpha=0.5, facecolor=(0.094, 0.098, 0.101, 0.6), columnspacing=1.9, handletextpad=0.6, edgecolor=(0.094, 0.098, 0.101, 1))
+            #self.current_plot_figure.legend(loc='lower center', bbox_to_anchor=(0.5, -0.05), ncol=7, fancybox=True, shadow=True, frameon=True, borderpad=0.6, labelspacing=0, handleheight=-0.3, framealpha=0.5, facecolor=(0.094, 0.098, 0.101, 0.6), columnspacing=1.9, handletextpad=0.6, edgecolor=(0.094, 0.098, 0.101, 1))
+            self.current_plot_figure.legend(loc='lower center', bbox_to_anchor=(0.5, -0.05), ncol=7, fancybox=True, shadow=True, frameon=True, borderpad=0.6, labelspacing=0, handleheight=-0.3, framealpha=1, facecolor=(0.094, 0.098, 0.101, 1), columnspacing=1.9, handletextpad=0.6, edgecolor=(0.094, 0.098, 0.101, 1))
 
-        if self.live_show_graph: plt.pause(0.1)
+        if self.live_show_graph: plt.pause(0.1) 
 
-    def _set_plot_style(self, plot_ax=None, plot_fig=None):
+    def _set_plot_style(self, plot_ax=None, plot_fig=None, bright_text=False):
         if plot_ax == None: plot_ax = self.current_plot_ax
         if plot_fig == None: plot_fig = self.current_plot_figure
 
         plt.style.use("seaborn-dark")
-        bg_color = 0.094, 0.098, 0.101, 0.6
+        #bg_color = 0.094, 0.098, 0.101, 0.6
+        bg_color = 0.094, 0.098, 0.101, 1.0
+        tickAndLabelColor = 0.094, 0.098, 0.101, 1.0
+        spinecolor = (1,1,1,0.75)
+        if bright_text == True:
+            tickAndLabelColor = "white"
+            spinecolor="white"
+        
         for param in ['figure.facecolor', 'axes.facecolor', 'savefig.facecolor']:
             plt.rcParams[param] = (0.094, 0.098, 0.101, 0) #'#48494B' 
         for param in ['text.color', 'axes.labelcolor']:
@@ -270,13 +280,13 @@ class logger(Callback):
             plot_ax.set_facecolor(bg_color)
             plot_fig.set_facecolor(bg_color)
 
-            plot_ax.xaxis.label.set_color('white')
-            plot_ax.yaxis.label.set_color('white')
-            if hasattr(plot_ax, "zaxis"): plot_ax.zaxis.label.set_color('white')
+            plot_ax.xaxis.label.set_color(tickAndLabelColor)
+            plot_ax.yaxis.label.set_color(tickAndLabelColor)
+            if hasattr(plot_ax, "zaxis"): plot_ax.zaxis.label.set_color(tickAndLabelColor)
 
-            plot_ax.tick_params(axis='x', colors='white')
-            plot_ax.tick_params(axis='y', colors='white')
-            if hasattr(plot_ax, "zaxis"): plot_ax.tick_params(axis='z', colors='white')
+            plot_ax.tick_params(axis='x', colors=tickAndLabelColor)
+            plot_ax.tick_params(axis='y', colors=tickAndLabelColor)
+            if hasattr(plot_ax, "zaxis"): plot_ax.tick_params(axis='z', colors=tickAndLabelColor)
 
             if hasattr(plot_ax, "zaxis"): 
                 plot_ax.xaxis.pane.fill = False
@@ -289,8 +299,8 @@ class logger(Callback):
                 plot_ax.yaxis.pane.set_edgecolor('w')
 
 
-            plot_ax.spines['left'].set_color('white')
-            plot_ax.spines['bottom'].set_color('white')
+            plot_ax.spines['left'].set_color(spinecolor)
+            plot_ax.spines['bottom'].set_color(spinecolor)
 
 
 

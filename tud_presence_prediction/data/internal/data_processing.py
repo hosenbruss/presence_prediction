@@ -96,7 +96,7 @@ class data_processing_util:
 
 
     @staticmethod
-    def process_user(home_coordinate, user_data, min_time="08:00:00", max_time="20:45:00", time_steps=15, home_cutoff=500, interpolation='ffill', extrapolate_to="now", week_days={0,1,2,3,4,5}, min_date=None, max_date=None, extra_days=0, validation_split_percentage=0, count_interpolation=False, input_replacement_value="auto", generate_location=True, generate_weather=False, normalize=True, add_timeslots_encoding=False, cluster_count=0) -> tuple[TensorDataset]:
+    def process_user(home_coordinate, user_data, min_time="08:00:00", max_time="20:45:00", time_steps=15, home_cutoff=500, interpolation='ffill', extrapolate_to="now", week_days={0,1,2,3,4,5}, min_date=None, max_date=None, extra_days=0, validation_split_percentage=0, count_interpolation=False, input_replacement_value="auto", generate_location=True, generate_weather=False, normalize=True, add_timeslot_feature=True, add_temporal_features=False, cluster_count=0) -> tuple[TensorDataset]:
         r"""Processes a given users data. Expects at least the users home coordinates as a JSON key-value-pair and the users relative locations in JSON list of key-value-pairs. Returns a training set and optionally a validation set of processed data.
     
         Args:
@@ -132,8 +132,10 @@ class data_processing_util:
                 Determines the value that should be inserted when values are missing. If set to "auto", values will be replaced with the standard padding value (recommended). Does not apply to the label tensor as missing label values are always replaced with nan values.
             normalize (bool):
                 Wether location data should be normalized.
-            add_timeslots_encoding (bool):
-                If True, an additional feature for the time of the day is generated.
+            add_timeslot_feature (bool):
+                Wether a continous number representing the time of the day, relative to the used earliest and latest time, should be added as a feature.
+            add_temporal_features (bool):
+                If True, additional lagged distances are generated.
             generate_location: 
                 (Not implemented yet). Wether location data should be included in the final dataset. Can be used to train a model that only captures seasonality, which does not depend on current location data at prediction time.
             generate_weather:
@@ -302,7 +304,10 @@ class data_processing_util:
             home_cutoff = home_cutoff / math.sqrt(coordinate_range**2 + coordinate_range**2)
             df['distance_2_home_standard'] = (df['distance_2_home'] - df['distance_2_home'].mean())/df['distance_2_home'].std(ddof=0)
 
-        # Get full trajectory information
+        if add_temporal_features == True:
+            df['momentum'] = df['distance_2_home'].diff()
+
+        # Accumulate
         x_traj_list = [
             df['lat'].to_numpy(),
             df['long'].to_numpy(),
@@ -310,6 +315,9 @@ class data_processing_util:
         
         if normalize == True:
             x_traj_list.append(df['distance_2_home_standard'].to_numpy())
+
+        if add_temporal_features == True:
+            x_traj_list.append(df['momentum'].to_numpy())
 
         # generate clusters if desired 
         for i in range(cluster_count):
@@ -358,11 +366,13 @@ class data_processing_util:
         x_input_additional = x_input_additional.nan_to_num(nan=input_replacement_value).contiguous()
 
         # add additional encoding for time slots
-        if add_timeslots_encoding == True: 
+        if add_timeslot_feature == True: 
             timeslot_values = torch.tensor([ts_encoding/(n_slots - 1) for ts_encoding in range(0, n_slots)], device=x_input_additional.device)
             new_feature_tensor = torch.zeros((*x_input_additional.shape[0:-1], 1))
             new_feature_tensor[:, :, 0] = timeslot_values
             x_input_additional = torch.cat((x_input_additional, new_feature_tensor), -1)
+
+
 
         if validation_split_percentage > 0:
             def compute_day_threshold(target, train_val_rat=(1-(validation_split_percentage/100))):
