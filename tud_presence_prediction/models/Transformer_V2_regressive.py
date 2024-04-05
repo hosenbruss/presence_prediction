@@ -146,14 +146,21 @@ class Transformer_V2_regressive(pl.LightningModule):
 
                 # generate source mask and predict with internal transformer
                 step_output = None
+                torch_version = tuple(int(x) for x in torch.__version__.split('.')[:2])
                 if self.use_mask == None:
                     step_output = self.transformer(past, last_step_output)
                 elif self.use_mask == "custom step": 
                     src_mask = self.generate_custom_causal_mask(past.shape[-2], prediction_step, self.device)
-                    step_output = self.transformer(past, last_step_output, src_mask=src_mask, src_is_causal=True)
+                    if torch_version >= (2, 0):
+                        step_output = self.transformer(past, last_step_output, src_mask=src_mask, src_is_causal=True)
+                    else:
+                        step_output = self.transformer(past, last_step_output, src_mask=src_mask)
                 elif self.use_mask == "subsequent":
                     src_mask = torch.nn.Transformer.generate_square_subsequent_mask(past.shape[-2], self.device)
-                    step_output = self.transformer(past, last_step_output, src_mask=src_mask, src_is_causal=True)
+                    if torch_version >= (2, 0):
+                        step_output = self.transformer(past, last_step_output, src_mask=src_mask, src_is_causal=True)
+                    else:
+                        step_output = self.transformer(past, last_step_output, src_mask=src_mask)
                 else:
                     raise ValueError("Invalid setting for input masking.")
 
