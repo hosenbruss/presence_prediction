@@ -228,7 +228,7 @@ class presence_prediction:
         lr_monitor = LearningRateMonitor(logging_interval='step')
 
         # initialize trainer (done early for logging and device selection)
-        if not os.path.exists(self.log_base_directory): os.makedirs(self.log_base_directory)
+        if not os.path.exists(self.log_base_directory) and not production: os.makedirs(self.log_base_directory)
         self.trainer = pl.Trainer(profiler=self.lightning_profiler_mode, enable_progress_bar=True, deterministic=self.deterministic, max_epochs=self.epochs + 1, log_every_n_steps=1, accelerator=self.accelerator, devices="auto", default_root_dir=self.log_base_directory, callbacks=[*checkpoints, self.logger, lr_monitor], logger=CSVLogger(save_dir=self.log_base_directory), num_sanity_val_steps=-1)
         self.log_directory = self.trainer.logger.log_dir
         self.logger.set_experiment_info(self.log_directory, self.trainer.logger.version, self.model_file, self.data_procurer_file, self.data_from_storage)
