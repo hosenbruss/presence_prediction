@@ -323,7 +323,10 @@ class presence_prediction:
         elif self.model_path_production != None and self.production:
             # load previously trained state for the model
             self.model = self.model_module_class.load_from_checkpoint(self.model_path_production) # may be adjust to fit differently shaped data by first inspecting the dataset and then passing params, e.g. in_dim=128, out_dim=10
-            self.model_stats = torch.load(self.model_path_production)
+            if "cuda" in self.used_accelerator.lower():
+                self.model_stats = torch.load(self.model_path_production)
+            else:
+                self.model_stats = torch.load(self.model_path_production, map_location=torch.device('cpu'))
             self.logger.set_starting_epoch(self.model_stats['epoch'])
             self.logger.info(f"Model loaded from {self.model_stats['epoch']} epochs of training.")
 
