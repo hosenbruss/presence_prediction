@@ -14,16 +14,21 @@ class Transformer_V2_flatten(pl.LightningModule):
     The given data must be time-shifted within the Tensors containing the features which are not available in the future ("future unknowns").
     The prediction horizon is implicitly defined by the shift within the data.
     """
-    def __init__(self, future_unknown_feature_count, future_known_covariate_feature_count, input_dim_3, hidden_dim=10, window_size=1, use_mask="custom step", pos_weight=1, use_optimizer="Adam", optimizer_beta1=None, optimizer_beta2=None, weight_decay=None, fixed_learning_rate=0.001, log_LR=True, use_LR_scheduler=True, LR_scheduler_min=0.000000175, LR_scheduler_max=0.0007, LR_scheduler_convergence=0.00016, LR_increase_phase_percentage=0.05):
+    def __init__(self, future_unknown_feature_count, future_known_covariate_feature_count, input_dim_3, add_day_feature=False, hidden_dim=10, window_size=1, use_mask="custom step", pos_weight=1, use_optimizer="Adam", optimizer_beta1=None, optimizer_beta2=None, weight_decay=None, fixed_learning_rate=0.001, log_LR=True, use_LR_scheduler=True, LR_scheduler_min=0.000000175, LR_scheduler_max=0.0007, LR_scheduler_convergence=0.00016, LR_increase_phase_percentage=0.05):
         super(Transformer_V2_flatten, self).__init__()
+
+        extra_dim = 0
+        if add_day_feature == True: extra_dim = 1
+
         self.time2vec = Time2Vec(future_unknown_feature_count, hidden_dim)
         self.transformer = nn.Transformer(hidden_dim * 2, 4, batch_first=True)
-        self.weather_embedding = nn.Linear(future_known_covariate_feature_count, hidden_dim*2)
+        self.weather_embedding = nn.Linear(future_known_covariate_feature_count + extra_dim, hidden_dim*2)
         self.pos_weight = torch.tensor([pos_weight]).cuda() if torch.cuda.is_available() else torch.tensor([pos_weight])
         self.loss_fun = nn.BCEWithLogitsLoss(pos_weight=self.pos_weight)
         self.fc = nn.Linear(hidden_dim*2, 1)
 
         self.use_mask = use_mask
+        self.add_day_feature = add_day_feature
 
         self.use_optimizer = use_optimizer
         self.optimizer_beta1 = optimizer_beta1
@@ -44,6 +49,18 @@ class Transformer_V2_flatten(pl.LightningModule):
     def forward(self, x, x_add=None, batch_idx=None):
         if x_add == None: 
             x, x_add, label = x
+
+        if self.add_day_feature == True:
+            sequence_length = x_add.size(-3)
+            positional_values = torch.tensor([day_encoding/(sequence_length - 1) for day_encoding in range(0, sequence_length)], device=x_add.device)
+            new_feature_tensor = torch.zeros((*x_add.shape[:-2], 1, 1), device=x_add.device)
+            new_feature_tensor[..., :, 0, 0] = positional_values
+
+            repititions = [1 for each_ in new_feature_tensor.shape]
+            repititions[-2] = x_add.shape[-2]
+            new_feature_tensor = new_feature_tensor.repeat(*repititions)
+            
+            x_add = torch.cat((x_add, new_feature_tensor), -1)
 
         x = self.time2vec(x)
         x_add = self.weather_embedding(x_add)
@@ -124,3 +141,7 @@ class Transformer_V2_flatten(pl.LightningModule):
             mask[(index-1)*step_size:index * step_size] = rows
         
         return mask
+            
+    def adjust_pos_weights(self, weights):
+        self.pos_weight = torch.tensor([weights]).cuda() if torch.cuda.is_available() else torch.tensor([weights])
+        self.loss_fun = torch.nn.BCEWithLogitsLoss(pos_weight=self.pos_weight)

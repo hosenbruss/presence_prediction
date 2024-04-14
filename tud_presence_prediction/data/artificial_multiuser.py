@@ -32,7 +32,7 @@ class artificial_multiuser(data_procurer):
     user_count = 2
     start_date = "2023-12-01"
     start_time = "08:00:00"
-    end_date = "2024-03-09"
+    end_date = "2024-03-23"
     end_time = "20:45:00"
     timeslots_per_day = 52
     used_weekdays = {0,1,2,3,4,5}

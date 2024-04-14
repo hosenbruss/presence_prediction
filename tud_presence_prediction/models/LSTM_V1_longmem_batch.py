@@ -16,12 +16,17 @@ class LSTM_V1_longmem_batch(pl.LightningModule):
     Based on the paper "PewLSTM: Periodic LSTM with Weather-Aware Gating Mechanism for Parking Behavior Prediction", which extends the common LSTM's initial gating mechanism to allow for better capturing of periodic patterns.
 
     """
-    def __init__(self, future_unknown_feature_count, future_known_covariate_feature_count, input_dim_3, hidden_dim=10, window_size=1, pos_weight=1, use_optimizer="Adamax", fixed_learning_rate=0.001, log_LR=True, use_LR_scheduler=True, LR_scheduler_min=0.02, LR_scheduler_max=0.04, LR_scheduler_convergence=0.005, LR_increase_phase_percentage=0.6, optimizer_beta1=0.51, optimizer_beta2=0.999):
+    def __init__(self, future_unknown_feature_count, future_known_covariate_feature_count, input_dim_3, add_day_feature=False, hidden_dim=10, window_size=1, pos_weight=1, use_optimizer="Adamax", fixed_learning_rate=0.001, log_LR=True, use_LR_scheduler=True, LR_scheduler_min=0.02, LR_scheduler_max=0.04, LR_scheduler_convergence=0.005, LR_increase_phase_percentage=0.6, optimizer_beta1=0.51, optimizer_beta2=0.999):
+        extra_dim = 0
+        if add_day_feature == True: extra_dim = 1
+       
         super(LSTM_V1_longmem_batch, self).__init__()
-        self.lstm = Pew_LSTM_longmem_batch(in_dim=future_unknown_feature_count, hidden_dim=hidden_dim, weather_dim=future_known_covariate_feature_count, window_size=window_size)
+        self.lstm = Pew_LSTM_longmem_batch(in_dim=future_unknown_feature_count, hidden_dim=hidden_dim, weather_dim=future_known_covariate_feature_count + extra_dim, window_size=window_size)
         self.pos_weight = torch.tensor([pos_weight]).cuda() if torch.cuda.is_available() else torch.tensor([pos_weight])
         self.loss_fun = torch.nn.BCEWithLogitsLoss(pos_weight=self.pos_weight)
         
+        self.add_day_feature = add_day_feature
+
         self.use_optimizer = use_optimizer
         self.optimizer_beta1 = optimizer_beta1
         self.optimizer_beta2 = optimizer_beta2
@@ -40,6 +45,20 @@ class LSTM_V1_longmem_batch(pl.LightningModule):
     def forward(self, x, x_add=None):
         if x_add == None: 
             x, x_add, label = x
+
+        if self.add_day_feature == True:
+            sequence_length = x_add.size(-3)
+            positional_values = torch.tensor([day_encoding/(sequence_length - 1) for day_encoding in range(0, sequence_length)], device=x_add.device)
+            new_feature_tensor = torch.zeros((*x_add.shape[:-2], 1, 1), device=x_add.device)
+            new_feature_tensor[..., :, 0, 0] = positional_values
+
+            repititions = [1 for each_ in new_feature_tensor.shape]
+            repititions[-2] = x_add.shape[-2]
+            new_feature_tensor = new_feature_tensor.repeat(*repititions)
+            
+            x_add = torch.cat((x_add, new_feature_tensor), -1)
+
+        
         return self.lstm(x, x_add)
 
     def training_step(self, batch, batch_idx=None, dataloader_idx=None):

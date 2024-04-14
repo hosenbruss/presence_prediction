@@ -72,3 +72,4 @@ elif action == "evaluate":
 
     # Exemplary settings: window_size_step=sequence_size, window_offset_step=1 (maximum variations), prediction_length_step=1, prediction_length_max=3.
     test_presence_prediction.evaluate(window_size_step=16, window_offset_step=1, prediction_length_step=1, prediction_length_max=1)
+

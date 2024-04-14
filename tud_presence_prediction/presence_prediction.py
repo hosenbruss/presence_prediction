@@ -17,7 +17,7 @@ from pytorch_lightning.callbacks import ModelCheckpoint, LearningRateMonitor
 from tqdm import tqdm 
 from pytorch_lightning.tuner import Tuner
 from torch.utils.data import DataLoader, ConcatDataset
-from sklearn.metrics import precision_score, accuracy_score
+from sklearn.metrics import precision_score, accuracy_score, recall_score
 
 import tud_presence_prediction.helpers.logging 
 from tud_presence_prediction.data.internal.data_processing import data_processing_util
@@ -63,7 +63,7 @@ class presence_prediction:
     plot_learning_rate = True
     log_timings = False
     deterministic = True
-    dynamic_pos_weight_heuristic = False
+    dynamic_pos_weight_heuristic = True
 
 
     def __init__(self, model_file=None, data_procurer_file=None, data_time_shift=None, data_from_storage=None, data_to_storage=None, data_storage_filename=None, data_to_readable_file=None, batch_size=None, sequence_size=None, stride_size=None, find_learning_rate=None, version=None, logging_mode=None, user=None, date=None, days=None, user_home_coordinates=None, user_data=None, extrapolation="now", split=None, epochs=None, accelerator=None, workers=None, production=False, model_path_production=None, cloud= None):
@@ -543,7 +543,7 @@ class presence_prediction:
         else:
             hard_pos_weights = getattr(self.model, 'pos_weight', "Unkown")
             if hard_pos_weights != "Unkown": hard_pos_weights = hard_pos_weights.item()
-            self.logger.info(f"Model does not support dynamic adjustment of label weights. Used weights: {hard_pos_weights}.")
+            self.logger.info(f"Dynamic adjustment of label weights is deactivated or not supported by the model. Used weights: {hard_pos_weights}.")
             
         # start visual logging
         self.logger.start_training_graph(self.model, self.epochs, None, self.live_show_graph, self.live_save_graph, self.cloud)
@@ -568,7 +568,7 @@ class presence_prediction:
         return self.logger.logging_directory
 
 
-    def evaluate(self, window_size_step=16, window_offset_step=1, prediction_length_step=1, prediction_length_max=5, prediction_settings={"post_processing": "binary percentage cutoff", "post_processing_threshold": 0.5, "adjust_data_length": True, "prioritize_padding": True}, force_mask=False, evaluation_split="training", equalize_user_representation=True, user_treshold=0.65, verbalize_results=True, show_user_presence_prediction=None, graph_types=(1,2,3), draw_vertical_contours=True, draw_horizontal_contours=False, use_colormap=True, use_background=False, save_video=True, save_image=True, show_live=True):
+    def evaluate(self, window_size_step=16, window_offset_step=1, prediction_length_step=1, prediction_length_max=5, prediction_settings={"post_processing": "binary percentage cutoff", "post_processing_threshold": 0.5, "adjust_data_length": True, "prioritize_padding": True}, force_mask=False, evaluation_split="training", equalize_user_representation=True, user_treshold=0.65, verbalize_results=True, show_user_presence_prediction=None, generate_recall=False, graph_types=(1,2,3), draw_vertical_contours=True, draw_horizontal_contours=False, use_colormap=True, use_background=False, save_video=True, save_image=True, show_live=True):
         """ 
         Evaluates a trained models performance by varying inputs across multiple dimensions while performing predicitons. Generates multiple 3D graphs to visualize the dependency of accuarcy and precision upon two input dimensions at a time.
 
@@ -595,6 +595,8 @@ class presence_prediction:
                 If set to True, results for the most meaninungful test cases are generated in text form in addition to graphical results. 
             show_user_presence_prediction (tuple[int]):
                 If set to None, user presence predictions and labels will not be tracked on a individual basis. If set to a tuple containing two integers, prediction results for a window size and a prediction length matching these integers will be tracked per user and shown visually after completion of the test results. This may generate a very large amount of graphs if a large amount of users are being processed. 
+            generate_recall (bool):
+                If set to True, additional recall values are generated within the accuracy graphs.
             graph_types (list[int]):
                 Determines which graphs should be drawn after evaluation. Any combination of the numbers 1, 2 and 3 is valid, order is ignored.
             draw_vertical_contours (bool):
@@ -616,7 +618,7 @@ class presence_prediction:
         """
         import matplotlib.pyplot as plt
         from matplotlib import cbook, cm
-        from matplotlib.colors import LightSource, Normalize
+        from matplotlib.colors import LightSource, Normalize, ListedColormap
         from matplotlib import animation
 
         # sanity check extrapolation setting
@@ -680,7 +682,7 @@ class presence_prediction:
         # get dataset lenghts to determine possible test cases later
         test_dataset_lengths = [len(dataset) for dataset in test_datasets]
         max_dataset_size = min(test_dataset_lengths) if equalize_user_representation == True else max(test_dataset_lengths) # either use smallest or largest dataset as the limiting factor
-        self.logger.info(f"Limiting offset according to a maximum dataset size of {max_dataset_size} as the {'largest' if equalize_user_representation == False else 'smallest'}")
+        self.logger.info(f"Limiting offset according to a maximum dataset size of {max_dataset_size} as defined by the {'largest' if equalize_user_representation == False else 'smallest'} set.")
 
         # determine if model supports predictions of variable length
         variable_prediction_length_support = model_util.get_model_variable_prediction_length_support(self.model)    
@@ -835,7 +837,7 @@ class presence_prediction:
                     if save_image:
                         img_file_type = "png"
                         full_image_path = full_video_path = os.path.join("evaluations", "individual", self.logger.get_experiment_string(file_friendly=True, overwrite_version=self.version) + "_" + str(usr) + "." + img_file_type)
-                        plt.savefig(full_image_path)
+                        plt.savefig(full_image_path, bbox_inches='tight')
                 
                 plt.show(block=False)
                 
@@ -846,16 +848,22 @@ class presence_prediction:
             # Set up additional visual elements
             fig.set_size_inches(20, 10)
             fig.suptitle(self.logger.get_experiment_string(overwrite_version=self.version), color="white")
-            if use_background == True: fig.patches.extend([plt.Rectangle((0, 0), 0.999, 0.999, fill=True, facecolor=(0.094, 0.098, 0.101), hatch="ooo", alpha=1, zorder=-2, transform=fig.transFigure, figure=fig)])
+            panel_alpha = 0.6
+            if use_background == True: 
+                fig.patches.extend([plt.Rectangle((0, 0), 0.999, 0.999, fill=True, facecolor=(0.094, 0.098, 0.101), hatch="ooo", alpha=1, zorder=-2, transform=fig.transFigure, figure=fig)])
+            else:
+                panel_alpha = 1
             fig.patches.extend([plt.Rectangle((0.125,0.51),0.78,0.43,
-                                  fill=True, facecolor='#18191a', alpha=0.6, zorder=-1, edgecolor="#000000", linewidth=2,
+                                  fill=True, facecolor='#18191a', alpha=panel_alpha, zorder=-1, edgecolor="#000000", linewidth=2,
                                   transform=fig.transFigure, figure=fig)])
             fig.patches.extend([plt.Rectangle((0.125,0.05),0.78,0.43,
-                                  fill=True, facecolor='#18191a', alpha=0.6, zorder=-1, edgecolor="#000000", linewidth=2,
+                                  fill=True, facecolor='#18191a', alpha=panel_alpha, zorder=-1, edgecolor="#000000", linewidth=2,
                                   transform=fig.transFigure, figure=fig)])
             
-            fig.text(0.095, 0.725, "Accuracy", rotation="vertical", fontsize="xx-large", fontweight="bold", color="white", horizontalalignment="center", verticalalignment="center")
-            fig.text(0.095, 0.265, "Precision", rotation="vertical", fontsize="xx-large", fontweight="bold", color="white", horizontalalignment="center", verticalalignment="center")
+            header_color = (0.094, 0.098, 0.101, 1.0) if use_background == False else "white"
+            first_panel_label = "Accuracy" if generate_recall == False else "Accuracy/\nRecall"
+            fig.text(0.095, 0.725, first_panel_label, rotation="vertical", fontsize="xx-large", fontweight="bold", color=header_color, horizontalalignment="center", verticalalignment="center")
+            fig.text(0.095, 0.265, "Precision", rotation="vertical", fontsize="xx-large", fontweight="bold", color=header_color, horizontalalignment="center", verticalalignment="center")
 
             # set vertical position of all graphs to generate properly positioned rows
             for pos in range (0, graph_type_count):
@@ -866,7 +874,7 @@ class presence_prediction:
                 full_pos = (0, pos) if graph_type_count > 1 else 0
                 l, b, w, h = ax[full_pos].get_position().bounds
                 ax[full_pos].set_position([l, 0.55, w, h])
-            
+
             # function to get unweighted average score across one dimension/one slice of the original array to reduce dimensionality
             def get_average_scores(one_d_array, score_type):
                 sum_score = 0
@@ -877,6 +885,8 @@ class presence_prediction:
                         cur_score = precision_score(row["label"], row["prediction"], zero_division=np.nan)   
                     elif score_type == "Accuracy":
                         cur_score = accuracy_score(row["label"], row["prediction"])
+                    elif score_type == "Recall":
+                        cur_score = recall_score(row["label"], row["prediction"], zero_division=np.nan)
                     else:
                         raise ValueError("Invalid metric type.")
 
@@ -889,7 +899,7 @@ class presence_prediction:
                 else: return (sum_score/valid_days)
 
             # function used to generate all graphs
-            def generate_graph_6D_to_3D(figure, subplot, data_6D, flatten_axis, x_label, y_label, x_step, y_step, x_zero_based, y_zero_based, output_dim, verbalize=False):
+            def generate_graph_6D_to_3D(figure, subplot, data_6D, flatten_axis, x_label, y_label, x_step, y_step, x_zero_based, y_zero_based, output_dim, verbalize=False, graph_color=None, edgecolor=None):
 
                 # flatten and calculate score across one dimension; this reduces dimensionality by 2 since scores are calculated across all timeslots and then averaged across one dimension
                 results3D = np.apply_along_axis(get_average_scores, flatten_axis, data_6D, output_dim)
@@ -915,7 +925,17 @@ class presence_prediction:
                     ls = LightSource(90, 10)
                     subplot.plot_surface(X, Y, Z, rstride=1, cstride=1, lightsource=ls, shade=True, antialiased=True, color="white", alpha=0.85, edgecolor=(1,1,1,1)) #antialiased=False, shade=False) rstride=0.1, cstride=0.1, 
                 else: 
-                    subplot.plot_surface(X, Y, Z, rstride=1, cstride=1, shade=True, antialiased=True, cmap=cm.Greys_r, norm=Normalize(vmin=0.2, vmax=1), alpha=0.85, edgecolor=(1,1,1,1))
+                    if edgecolor == None: edgecolor = (1,1,1,1)
+                    if graph_color == None: graph_color = cm.Greys_r
+                    else: 
+                        color_steps = 100
+                        vals = np.ones((color_steps, 4))
+                        vals[:, 0] = np.linspace(graph_color[0], 0, color_steps)
+                        vals[:, 1] = np.linspace(graph_color[1], 0, color_steps)
+                        vals[:, 2] = np.linspace(graph_color[2], 0, color_steps)
+                        graph_color = ListedColormap(vals)
+                    
+                    subplot.plot_surface(X, Y, Z, rstride=1, cstride=1, shade=True, antialiased=True, cmap=graph_color, norm=Normalize(vmin=0.2, vmax=1), alpha=0.85, edgecolor=edgecolor)
 
                 # remember for animation    
                 subplot.custom_x = X
@@ -927,8 +947,10 @@ class presence_prediction:
                 y_label_step = math.ceil(original_y_axis_variations/9)
 
                 # configure visual elements for this plot
-                self.logger._set_plot_style(subplot, figure)
-                subplot.set_title(f"{x_label}, {y_label} → {output_dim}", color="white")
+                self.logger._set_plot_style(subplot, figure, bright_text=True)
+                output_dim_name = output_dim
+                if output_dim == "Recall": output_dim_name = output_dim + " / Accuracy"
+                subplot.set_title(f"{x_label}, {y_label} → {output_dim_name}", color="white")
                 subplot.patch.set_alpha(0.0)
                 subplot.xaxis.set_ticks(range(0, original_x_axis_variations, x_label_step))
                 subplot.yaxis.set_ticks(range(0, original_y_axis_variations, y_label_step))
@@ -936,7 +958,7 @@ class presence_prediction:
                 subplot.yaxis.set_ticklabels([(i * y_step + (y_step if y_zero_based==False else 0)) for i in range (0, original_y_axis_variations, y_label_step)])
                 subplot.xaxis.set_label_text(f"{x_label} in days")
                 subplot.yaxis.set_label_text(f"{y_label} in days")
-                subplot.set_zlabel(f"{output_dim}")
+                subplot.set_zlabel(f"{output_dim_name}")
                 subplot.set_zlim(0, 1)
                 if draw_horizontal_contours: 
                     subplot.set_xlim(-1, x_axis_variations - 1)
@@ -967,8 +989,14 @@ class presence_prediction:
             if 1 in graph_types: generate_graph_6D_to_3D(fig, ax[precision_ax_indices[0]], results, 1, "Prediction Length", "Input Length", prediction_length_step, window_size_step, False, False, "Precision", verbalize=verbalize_results)
             if 2 in graph_types: generate_graph_6D_to_3D(fig, ax[precision_ax_indices[1]], results, 0, "Prediction Length", "Input Offset", prediction_length_step, window_offset_step, False, True, "Precision", verbalize=False)
             if 3 in graph_types: generate_graph_6D_to_3D(fig, ax[precision_ax_indices[2]], results, 2, "Input Offset", "Input Length", window_offset_step, window_size_step, True, False, "Precision", verbalize=False)
+            # generate recall plots
+            if generate_recall == True:
+                recall_graph_color = (0.815, 0.780, 0.713) # (0.917, 0.898, 0.870)
+                recall_edge_color = (0.815, 0.780, 0.713)
+                if 1 in graph_types: generate_graph_6D_to_3D(fig, ax[accuracy_ax_indices[0]], results, 1, "Prediction Length", "Input Length", prediction_length_step, window_size_step, False, False, "Recall", verbalize=verbalize_results, graph_color=recall_graph_color, edgecolor=recall_edge_color)
+                if 2 in graph_types: generate_graph_6D_to_3D(fig, ax[accuracy_ax_indices[1]], results, 0, "Prediction Length", "Input Offset", prediction_length_step, window_offset_step, False, True, "Recall", verbalize=False, graph_color=recall_graph_color, edgecolor=recall_edge_color)
+                if 3 in graph_types: generate_graph_6D_to_3D(fig, ax[accuracy_ax_indices[2]], results, 2, "Input Offset", "Input Length", window_offset_step, window_size_step, True, False, "Recall", verbalize=False, graph_color=recall_graph_color, edgecolor=recall_edge_color)
 
-            
             if show_live: 
                 #manager = plt.get_current_fig_manager()
                 #manager.full_screen_toggle()

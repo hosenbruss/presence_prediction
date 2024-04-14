@@ -27,7 +27,7 @@ class artificial_singleuser(data_procurer):
 
     start_date = "2023-12-01"
     start_time = "08:00:00"
-    end_date = "2024-03-09"
+    end_date = "2024-03-23"
     end_time = "20:45:00"
     timeslots_per_day = 52
     used_weekdays = {0,1,2,3,4,5}
@@ -35,7 +35,7 @@ class artificial_singleuser(data_procurer):
     max_home_timeslots = 14             # Maximum of how long the user will stay at home after each regular absence.
     irregular_absences = False          # If True, irregular absences are generated in addition to regular ones. Up to one per month, for between 3 and 14 days at a time, decided at random, somewhere within each 30 day window. Untested!
 
-    cut_last_day_to = 40                # amount of timeslots the last day should be reduced to in order to simulate partial days for a following prediction
+    cut_last_day_to = 28                # amount of timeslots the last day should be reduced to in order to simulate partial days for a following prediction
 
     generate_readable_fields = True     # Generates additional fields that for manual analysis in CSV files
 

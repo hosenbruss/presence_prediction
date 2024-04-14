@@ -23,13 +23,13 @@ class model_util:
     model_input_length_variable = "max_input_length"             # a models attribute that determines the sequence length that is desired to be used internally if the model alters sequence lengths
 
     @staticmethod
-    def configure_logging(model: pl.LightningModule, log_lr=False, use_val_loop=None, use_testing_loop=None, use_prediction_loop=None):
+    def configure_logging(model: pl.LightningModule, log_lr=False, use_val_loop=None, use_testing_loop=None, use_prediction_loop=None, additional_metrics=None):
         model.visual_metrics = dict()
 
-        model_util.enable_loop(model, "train")
-        if use_val_loop: model_util.enable_loop(model, "val")
-        if use_testing_loop: model_util.enable_loop(model, "test")
-        if use_prediction_loop: model_util.enable_loop(model, "pred")
+        model_util.enable_loop(model, "train", additional_metrics)
+        if use_val_loop: model_util.enable_loop(model, "val", additional_metrics)
+        if use_testing_loop: model_util.enable_loop(model, "test", additional_metrics)
+        if use_prediction_loop: model_util.enable_loop(model, "pred", additional_metrics)
 
         if log_lr: 
             model.visual_metrics["Relative LR"] = []
@@ -37,7 +37,7 @@ class model_util:
 
 
     @staticmethod
-    def log(model: pl.LightningModule, loss, binary_pred=None, binary_target=None, metric_type="train"):
+    def log(model: pl.LightningModule, loss, binary_pred=None, binary_target=None, metric_type="train", additional_metrics=None):
         full_metric_string = model_util._get_loop_type(metric_type)
 
         filtered_numpy_target = binary_target.detach().cpu().numpy()
@@ -49,10 +49,16 @@ class model_util:
         model.log(f'{metric_type}_loss', loss, on_epoch=model_util.log_per_epoch)
         model.log(f'{metric_type}_precision', precision, on_epoch=model_util.log_per_epoch)
         model.log(f'{metric_type}_accuracy', accuracy, on_epoch=model_util.log_per_epoch)
+        if additional_metrics != None:
+            for metric in additional_metrics:
+                 model.log(f'{metric_type}_{metric}', additional_metrics[metric], on_epoch=model_util.log_per_epoch)
 
         model.visual_metrics[f"{full_metric_string} loss"].append(loss.item())
         model.visual_metrics[f"{full_metric_string} precision"].append(precision)
         model.visual_metrics[f"{full_metric_string} accuracy"].append(accuracy)
+        if additional_metrics != None:
+            for metric in additional_metrics:
+                 model.visual_metrics[f"{full_metric_string} {metric}"].append(additional_metrics[metric])
 
         #print(f"{full_metric_string} Batch {batch_idx} Shape: " + str(x.shape) + " and " + str(x_add.shape))
 
@@ -101,12 +107,15 @@ class model_util:
             model.lr_schedulers().step()
 
     @staticmethod
-    def enable_loop(model, loop_string):
+    def enable_loop(model, loop_string, additional_metrics=None):
         full_metric_string = model_util._get_loop_type(loop_string)
 
         model.visual_metrics[f"{full_metric_string} loss"] = []
         model.visual_metrics[f"{full_metric_string} precision"] = []
         model.visual_metrics[f"{full_metric_string} accuracy"] = []
+        if additional_metrics != None:
+            for metric in additional_metrics:
+                model.visual_metrics[f"{full_metric_string} {metric}"] = []
 
     @staticmethod
     def set_batch_count(batch_count):
