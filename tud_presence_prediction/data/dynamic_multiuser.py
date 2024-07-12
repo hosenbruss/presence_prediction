@@ -25,7 +25,7 @@ class dynamic_multiuser(data_procurer):
         # get raw data
         raw_data = "["
         for index, row in user_ids.iterrows():
-            i_user_data = data_processing_util.load_user_data(row[user_ids.columns[1]], row[user_ids.columns[2]])
+            i_user_data = data_processing_util.load_user_data(row[user_ids.columns[1]], row[user_ids.columns[2]], row[user_ids.columns[3]], row[user_ids.columns[4]])
             i_user_data = i_user_data[1:-1] + "," # drop last bracket in json syntax to join user lists together
             raw_data += i_user_data
 

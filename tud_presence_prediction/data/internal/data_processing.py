@@ -31,11 +31,11 @@ class data_processing_util:
 
 
     test_mode = False
-    user_id_columns = ["internal_user_id", "webhook_user_id", "webhook_home_id"]
+    user_id_columns = ["internal_user_id", "webhook_user_id", "webhook_home_id", "webhook_start_date", "webhook_end_date"]
     user_file_path = pkg_resources.resource_filename("tud_presence_prediction","data/users/ids.txt")
     env_var_name= "user_ids"
     urls = [f'https://rl.green-convenience.com/api/v1/positions/convert/${user_id_columns[1]}/${user_id_columns[2]}',
-            f"https://rl.green-convenience.com/api/v1/positions/preprocess/${user_id_columns[1]}/${user_id_columns[2]}"]
+            f"https://rl.green-convenience.com/api/v1/positions/preprocess/${user_id_columns[1]}/${user_id_columns[2]}/"]
     
     padding_value = -1
 
@@ -72,15 +72,26 @@ class data_processing_util:
         return found_user
     
     @staticmethod
-    def load_user_data(user_id, home_id):
+    def load_user_data(user_id, home_id, start_date, end_date):
         """
         Requests user data from a HTTP source. Base URL and parameters are defined by the user and must be unique.
         """
         # Get data from database
         text_data = "["
         for index, url in enumerate(data_processing_util.urls):
-            url = Template(url).safe_substitute({data_processing_util.user_id_columns[1]: user_id, data_processing_util.user_id_columns[2]: home_id})
+            url_params = {data_processing_util.user_id_columns[1]: user_id, data_processing_util.user_id_columns[2]: home_id}
+            url = Template(url).safe_substitute(url_params)
+            query_params = []
+            if index == 1:
+                if start_date:
+                    query_params.append(f"start_date={start_date}")
 
+                if end_date:
+                    query_params.append(f"end_date={end_date}")
+
+                if query_params:
+                    url += "?" + "&".join(query_params)
+                    
             response = requests.get(url)
 
             # Check if the request was successful
