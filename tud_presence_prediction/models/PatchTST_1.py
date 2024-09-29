@@ -1,4 +1,4 @@
-#import wandb
+import wandb
 
 import pandas as pd
 import torch
