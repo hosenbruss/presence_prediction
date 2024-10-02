@@ -1,4 +1,4 @@
-import wandb
+#import wandb
 
 import pandas as pd
 import torch
@@ -20,7 +20,7 @@ from pytorch_lightning.callbacks import EarlyStopping
 from pytorch_lightning import Trainer
 
 # Read the data in df
-df = pd.read_csv('../data/GC_Data/4d1e1a0a59a4808b2c0dc221910b7bfa7b9f953148ccb78102b0efb37b6cdf53.csv')
+df = pd.read_csv('../data/GC_Data/2622f21a5c052567f03e98da0f02057c8cbd9f01d7006a2a63910c184b97cd6b.csv')
 df['timestamp'] = pd.to_datetime(df['timestamp'])
 
 # Split data into Train set, Validation Set and Test set with 70:15:15 ratio
