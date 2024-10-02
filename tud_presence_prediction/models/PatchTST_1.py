@@ -1,4 +1,4 @@
-#import wandb
+import wandb
 
 import pandas as pd
 import torch
@@ -9,6 +9,8 @@ import pytorch_lightning as pl
 import matplotlib.pyplot as plt
 import numpy as np
 import math
+import random
+import os
 
 from typing import Optional  # , Any, Tuple
 from torch.utils.data import DataLoader, TensorDataset
@@ -19,14 +21,29 @@ from pytorch_lightning.loggers import WandbLogger
 from pytorch_lightning.callbacks import EarlyStopping
 from pytorch_lightning import Trainer
 
-# Read the data in df
-df = pd.read_csv('../data/GC_Data/2622f21a5c052567f03e98da0f02057c8cbd9f01d7006a2a63910c184b97cd6b.csv')
+# Seed setting for reproducibility
+def set_seed(seed_value=42):
+    random.seed(seed_value)
+    np.random.seed(seed_value)
+    torch.manual_seed(seed_value)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed(seed_value)
+        torch.cuda.manual_seed_all(seed_value)
+    os.environ['PYTHONHASHSEED'] = str(seed_value)
+
+set_seed(42)
+
+# Read the dataset into dataframe df
+df = pd.read_csv('../data/gdrive_gc_data/4d1e1a0a59a4808b2c0dc221910b7bfa7b9f953148ccb78102b0efb37b6cdf53.csv')
 df['timestamp'] = pd.to_datetime(df['timestamp'])
 
 # Split data into Train set, Validation Set and Test set with 70:15:15 ratio
 train_df = df.iloc[:int(len(df) * 0.7)]
+print(train_df)
 val_df = df.iloc[int(len(df) * 0.7):int(len(df) * 0.85)]
+print(val_df)
 test_df = df.iloc[int(len(df) * 0.85):]
+print(test_df)
 
 #Scaling all dataframes
 scaler = StandardScaler()
@@ -415,7 +432,7 @@ class PatchTST(pl.LightningModule):
 
 # Configurations
 class Config:
-    enc_in = 10  # Number of input features/channels
+    enc_in = 2  # Number of input features/channels
     seq_len = 24*4*17  # Length of the input sequences
     pred_len = 24*4*5  # Prediction length
     e_layers = 5
@@ -448,17 +465,30 @@ def create_sequences(df, seq_len, pred_len):
 # Train Dataloader
 X_train, y_train = create_sequences(train_df, configs.seq_len, configs.pred_len)
 train_dataset = TensorDataset(X_train, y_train)
-train_dataloader = DataLoader(train_dataset, batch_size=32, shuffle=False)
+train_dataloader = DataLoader(train_dataset, batch_size=32, shuffle=False, num_workers=13)
 
 # Validation Dataloader
 X_val, y_val = create_sequences(val_df, configs.seq_len, configs.pred_len)
 val_dataset = TensorDataset(X_val, y_val)
-val_dataloader = DataLoader(val_dataset, batch_size=32, shuffle=False)
+val_dataloader = DataLoader(val_dataset, batch_size=32, shuffle=False, num_workers=13)
 
 # Test Dataloader
 X_test, y_test = create_sequences(test_df, configs.seq_len, configs.pred_len)
 test_dataset = TensorDataset(X_test, y_test)
-test_dataloader = DataLoader(test_dataset, batch_size=32, shuffle=False)
+test_dataloader = DataLoader(test_dataset, batch_size=32, shuffle=False, num_workers=13)
+
+# Check whether the dataset has enough data points
+if (len(val_df) < (configs.seq_len + configs.pred_len)):
+    print(f"Length of val_df: {len(val_df)}")
+    print(f"Required minimum length (seq_len + pred_len): {configs.seq_len + configs.pred_len}")
+    
+if (len(val_df) < (configs.seq_len + configs.pred_len)):
+    print(f"Length of val_df: {len(val_df)}")
+    print(f"Required minimum length (seq_len + pred_len): {configs.seq_len + configs.pred_len}")
+    
+if (len(test_df) < (configs.seq_len + configs.pred_len)):
+    print(f"Length of test_df: {len(test_df)}")
+    print(f"Required minimum length (seq_len + pred_len): {configs.seq_len + configs.pred_len}")
 
 # Initialize model
 model = PatchTST(configs)
@@ -473,10 +503,14 @@ early_stop_callback = EarlyStopping(
 )
 
 # Initialize a W&B logger
-wandb_logger = WandbLogger(project='PatchTST_GC', name='df_with add_features', log_model='all')
+wandb_logger = WandbLogger(project='PatchTST_GC', name='4d1e1a0a59a4808b2c0dc221910b7bfa7b9f953148ccb78102b0efb37b6cdf53', log_model='all')
 
 # Initialize a trainer
 trainer = pl.Trainer(max_epochs=100, callbacks=[early_stop_callback], accelerator='auto', logger=wandb_logger)
 
-# Train the model
-trainer.fit(model, train_dataloader, val_dataloader)
+try:
+    # Training the model
+    trainer.fit(model, train_dataloader, val_dataloader)
+finally:
+    # Ensure wandb.finish() is called even if something goes wrong
+    wandb.finish()
