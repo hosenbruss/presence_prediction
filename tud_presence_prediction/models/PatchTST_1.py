@@ -20,7 +20,8 @@ from pytorch_lightning.callbacks import EarlyStopping
 from pytorch_lightning import Trainer
 
 # Read the data in df
-df = pd.read_csv('../data/GC_Data/4d1e1a0a59a4808b2c0dc221910b7bfa7b9f953148ccb78102b0efb37b6cdf53.csv')
+df = pd.read_csv('../data/gdrive_gc_data/4d1e1a0a59a4808b2c0dc221910b7bfa7b9f953148ccb78102b0efb37b6cdf53.csv')
+print(df)
 df['timestamp'] = pd.to_datetime(df['timestamp'])
 
 # Split data into Train set, Validation Set and Test set with 70:15:15 ratio
@@ -415,7 +416,7 @@ class PatchTST(pl.LightningModule):
 
 # Configurations
 class Config:
-    enc_in = 10  # Number of input features/channels
+    enc_in = 2  # Number of input features/channels
     seq_len = 24*4*17  # Length of the input sequences
     pred_len = 24*4*5  # Prediction length
     e_layers = 5
