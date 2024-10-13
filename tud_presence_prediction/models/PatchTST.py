@@ -12,6 +12,8 @@ from torch.utils.data import DataLoader, Dataset
 from sklearn.metrics import precision_score, accuracy_score
 from torch import Tensor
 
+from .internal.Time2Vec import Time2Vec
+
 def PositionalEncoding(q_len, hidden_size, normalize=True):
     pe = torch.zeros(q_len, hidden_size)
     position = torch.arange(0, q_len).unsqueeze(1)
@@ -189,12 +191,16 @@ class TSTiEncoder(nn.Module):  #i means channel-independent
 
         # Positional encoding
         self.W_pos = positional_encoding(pe, learn_pe, q_len, d_model)
+        
+        # Time2Vec encoding
+        self.time2vec = Time2Vec(patch_len, d_model)
 
         # Residual dropout
         self.dropout = nn.Dropout(dropout)
 
         # Encoder
-        self.encoder_layer = nn.TransformerEncoderLayer(d_model=d_model, nhead=n_heads, dropout=dropout, activation=act, batch_first=True)
+        #self.encoder_layer = nn.TransformerEncoderLayer(d_model=d_model, nhead=n_heads, dropout=dropout, activation=act, batch_first=True) # Official Code
+        self.encoder_layer = nn.TransformerEncoderLayer(d_model=d_model * 2, nhead=n_heads, dropout=dropout, activation=act, batch_first=True) # For Time2Vec
         self.encoder = nn.TransformerEncoder(self.encoder_layer, num_layers=n_layers)
 
 
@@ -203,10 +209,12 @@ class TSTiEncoder(nn.Module):  #i means channel-independent
         n_vars = x.shape[1]
         # Input encoding
         x = x.permute(0,1,3,2)                                                   # x: [bs x nvars x patch_num x patch_len]
-        x = self.W_P(x)                                                          # x: [bs x nvars x patch_num x d_model]
+        #x = self.W_P(x)                                                          # x: [bs x nvars x patch_num x d_model]
+        x = self.time2vec(x)                                                     # [bs x nvars x patch_num x 2*d_model]
 
         u = torch.reshape(x, (x.shape[0]*x.shape[1],x.shape[2],x.shape[3]))      # u: [bs * nvars x patch_num x d_model]
-        u = self.dropout(u + self.W_pos)                                         # u: [bs * nvars x patch_num x d_model]
+         #u = self.dropout(u + self.W_pos)                                         # u: [bs * nvars x patch_num x d_model]
+        u = self.dropout(u)                                                      # For Time2Vec
 
         # Encoder
         z = self.encoder(u)                                                      # z: [bs * nvars x patch_num x d_model]
@@ -282,7 +290,8 @@ class PatchTST_backbone(nn.Module):
                                 pe=pe, learn_pe=learn_pe, verbose=verbose, **kwargs)
 
         # Head
-        self.head_nf = d_model * patch_num
+        #self.head_nf = d_model * patch_num                                         # Official Code
+        self.head_nf = d_model * 2 * patch_num                                     # For Time2Vec
         self.n_vars = c_in
         self.pretrain_head = pretrain_head
         self.head_type = head_type
