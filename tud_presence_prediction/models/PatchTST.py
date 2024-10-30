@@ -1,368 +1,75 @@
 import torch
 import torch.nn as nn
-import torch.optim as optim
-import torch.nn.functional as F
 import pytorch_lightning as pl
-import matplotlib.pyplot as plt
-import numpy as np
 import math
 
-from typing import Optional  # , Any, Tuple
-from torch.utils.data import DataLoader, Dataset
-from sklearn.metrics import precision_score, accuracy_score
+from typing import Optional
 from torch import Tensor
-
-from .internal.Time2Vec import Time2Vec
-
-def PositionalEncoding(q_len, hidden_size, normalize=True):
-    pe = torch.zeros(q_len, hidden_size)
-    position = torch.arange(0, q_len).unsqueeze(1)
-    div_term = torch.exp(
-        torch.arange(0, hidden_size, 2) * -(math.log(10000.0) / hidden_size)
-    )
-    pe[:, 0::2] = torch.sin(position * div_term)
-    pe[:, 1::2] = torch.cos(position * div_term)
-    if normalize:
-        pe = pe - pe.mean()
-        pe = pe / (pe.std() * 10)
-    return pe
-
-
-SinCosPosEncoding = PositionalEncoding
-
-
-def Coord2dPosEncoding(q_len, hidden_size, exponential=False, normalize=True, eps=1e-3):
-    x = 0.5 if exponential else 1
-    i = 0
-    for i in range(100):
-        cpe = (
-            2
-            * (torch.linspace(0, 1, q_len).reshape(-1, 1) ** x)
-            * (torch.linspace(0, 1, hidden_size).reshape(1, -1) ** x)
-            - 1
-        )
-        if abs(cpe.mean()) <= eps:
-            break
-        elif cpe.mean() > eps:
-            x += 0.001
-        else:
-            x -= 0.001
-        i += 1
-    if normalize:
-        cpe = cpe - cpe.mean()
-        cpe = cpe / (cpe.std() * 10)
-    return cpe
-
-
-def Coord1dPosEncoding(q_len, exponential=False, normalize=True):
-    cpe = (
-        2 * (torch.linspace(0, 1, q_len).reshape(-1, 1) ** (0.5 if exponential else 1))
-        - 1
-    )
-    if normalize:
-        cpe = cpe - cpe.mean()
-        cpe = cpe / (cpe.std() * 10)
-    return cpe
-
-
-def positional_encoding(pe, learn_pe, q_len, d_model):
-    # Positional encoding
-    if pe == None:
-        W_pos = torch.empty(
-            (q_len, d_model)
-        )  # pe = None and learn_pe = False can be used to measure impact of pe
-        nn.init.uniform_(W_pos, -0.02, 0.02)
-        learn_pe = False
-    elif pe == "zero":
-        W_pos = torch.empty((q_len, 1))
-        nn.init.uniform_(W_pos, -0.02, 0.02)
-    elif pe == "zeros":
-        W_pos = torch.empty((q_len, d_model))
-        nn.init.uniform_(W_pos, -0.02, 0.02)
-    elif pe == "normal" or pe == "gauss":
-        W_pos = torch.zeros((q_len, 1))
-        torch.nn.init.normal_(W_pos, mean=0.0, std=0.1)
-    elif pe == "uniform":
-        W_pos = torch.zeros((q_len, 1))
-        nn.init.uniform_(W_pos, a=0.0, b=0.1)
-    elif pe == "lin1d":
-        W_pos = Coord1dPosEncoding(q_len, exponential=False, normalize=True)
-    elif pe == "exp1d":
-        W_pos = Coord1dPosEncoding(q_len, exponential=True, normalize=True)
-    elif pe == "lin2d":
-        W_pos = Coord2dPosEncoding(
-            q_len, d_model, exponential=False, normalize=True
-        )
-    elif pe == "exp2d":
-        W_pos = Coord2dPosEncoding(q_len, d_model, exponential=True, normalize=True)
-    elif pe == "sincos":
-        W_pos = PositionalEncoding(q_len, d_model, normalize=True)
-    else:
-        raise ValueError(
-            f"{pe} is not a valid pe (positional encoder. Available types: 'gauss'=='normal', \
-        'zeros', 'zero', uniform', 'lin1d', 'exp1d', 'lin2d', 'exp2d', 'sincos', None.)"
-        )
-    return nn.Parameter(W_pos, requires_grad=learn_pe)
-
-class RevIN(nn.Module):
-    """
-    RevIN
-    """
-
-    def __init__(self, num_features: int, eps=1e-5, affine=True, subtract_last=False):
-        """
-        :param num_features: the number of features or channels
-        :param eps: a value added for numerical stability
-        :param affine: if True, RevIN has learnable affine parameters
-        """
-        super(RevIN, self).__init__()
-        self.num_features = num_features
-        self.eps = eps
-        self.affine = affine
-        self.subtract_last = subtract_last
-        if self.affine:
-            self._init_params()
-
-    def forward(self, x, mode: str):
-        if mode == "norm":
-            self._get_statistics(x)
-            x = self._normalize(x)
-        elif mode == "denorm":
-            x = self._denormalize(x)
-        else:
-            raise NotImplementedError
-        return x
-
-    def _init_params(self):
-        # initialize RevIN params: (C,)
-        self.affine_weight = nn.Parameter(torch.ones(self.num_features))
-        self.affine_bias = nn.Parameter(torch.zeros(self.num_features))
-
-    def _get_statistics(self, x):
-        dim2reduce = tuple(range(1, x.ndim - 1))
-        if self.subtract_last:
-            self.last = x[:, -1, :].unsqueeze(1)
-        else:
-            self.mean = torch.mean(x, dim=dim2reduce, keepdim=True).detach()
-        self.stdev = torch.sqrt(
-            torch.var(x, dim=dim2reduce, keepdim=True, unbiased=False) + self.eps
-        ).detach()
-
-    def _normalize(self, x):
-        if self.subtract_last:
-            x = x - self.last
-        else:
-            x = x - self.mean
-        x = x / self.stdev
-        if self.affine:
-            x = x * self.affine_weight
-            x = x + self.affine_bias
-        return x
-
-    def _denormalize(self, x):
-        if self.affine:
-            x = x - self.affine_bias
-            x = x / (self.affine_weight + self.eps * self.eps)
-        x = x * self.stdev
-        if self.subtract_last:
-            x = x + self.last
-        else:
-            x = x + self.mean
-        return x
-
-
-class TSTiEncoder(nn.Module):  #i means channel-independent
-    def __init__(self, c_in, patch_num, patch_len, max_seq_len=1024,
-                 n_layers=3, d_model=128, n_heads=16, d_k=None, d_v=None,
-                 d_ff=256, norm='BatchNorm', attn_dropout=0., dropout=0., act="gelu", store_attn=False,
-                 key_padding_mask='auto', padding_var=None, attn_mask=None, res_attention=True, pre_norm=False,
-                 pe='zeros', learn_pe=True, verbose=False, **kwargs):
-
-
-        super().__init__()
-
-        self.patch_num = patch_num
-        self.patch_len = patch_len
-
-        # Input encoding
-        q_len = patch_num
-        self.W_P = nn.Linear(patch_len, d_model)        # Eq 1: projection of feature vectors onto a d-dim vector space
-        self.seq_len = q_len
-
-        # Positional encoding
-        self.W_pos = positional_encoding(pe, learn_pe, q_len, d_model)
-        
-        # Time2Vec encoding
-        self.time2vec = Time2Vec(patch_len, d_model)
-
-        # Residual dropout
-        self.dropout = nn.Dropout(dropout)
-
-        # Encoder
-        #self.encoder_layer = nn.TransformerEncoderLayer(d_model=d_model, nhead=n_heads, dropout=dropout, activation=act, batch_first=True) # Official Code
-        self.encoder_layer = nn.TransformerEncoderLayer(d_model=d_model * 2, nhead=n_heads, dropout=dropout, activation=act, batch_first=True) # For Time2Vec
-        self.encoder = nn.TransformerEncoder(self.encoder_layer, num_layers=n_layers)
-
-
-    def forward(self, x) -> Tensor:                                              # x: [bs x nvars x patch_len x patch_num]
-
-        n_vars = x.shape[1]
-        # Input encoding
-        x = x.permute(0,1,3,2)                                                   # x: [bs x nvars x patch_num x patch_len]
-        #x = self.W_P(x)                                                          # x: [bs x nvars x patch_num x d_model]
-        x = self.time2vec(x)                                                     # [bs x nvars x patch_num x 2*d_model]
-
-        u = torch.reshape(x, (x.shape[0]*x.shape[1],x.shape[2],x.shape[3]))      # u: [bs * nvars x patch_num x d_model]
-         #u = self.dropout(u + self.W_pos)                                         # u: [bs * nvars x patch_num x d_model]
-        u = self.dropout(u)                                                      # For Time2Vec
-
-        # Encoder
-        z = self.encoder(u)                                                      # z: [bs * nvars x patch_num x d_model]
-        z = torch.reshape(z, (-1,n_vars,z.shape[-2],z.shape[-1]))                # z: [bs x nvars x patch_num x d_model]
-        z = z.permute(0,1,3,2)                                                   # z: [bs x nvars x d_model x patch_num]
-
-        return z
-
-class Flatten_Head(nn.Module):
-    def __init__(self, individual, n_vars, nf, target_window, head_dropout=0):
-        super().__init__()
-
-        self.individual = individual
-        self.n_vars = n_vars
-
-        if self.individual:
-            self.linears = nn.ModuleList()
-            self.dropouts = nn.ModuleList()
-            self.flattens = nn.ModuleList()
-            for i in range(self.n_vars):
-                self.flattens.append(nn.Flatten(start_dim=-2))
-                self.linears.append(nn.Linear(nf, target_window))
-                self.dropouts.append(nn.Dropout(head_dropout))
-        else:
-            self.flatten = nn.Flatten(start_dim=-2)
-            self.linear = nn.Linear(nf, target_window)
-            self.dropout = nn.Dropout(head_dropout)
-
-    def forward(self, x):                                 # x: [bs x nvars x d_model x patch_num]
-        if self.individual:
-            x_out = []
-            for i in range(self.n_vars):
-                z = self.flattens[i](x[:,i,:,:])          # z: [bs x d_model * patch_num]
-                z = self.linears[i](z)                    # z: [bs x target_window]
-                z = self.dropouts[i](z)
-                x_out.append(z)
-            x = torch.stack(x_out, dim=1)                 # x: [bs x nvars x target_window]
-        else:
-            x = self.flatten(x)
-            x = self.linear(x)
-            x = self.dropout(x)
-        return x
-
-class PatchTST_backbone(nn.Module):
-    def __init__(self, c_in:int, context_window:int, target_window:int, patch_len:int, stride:int, max_seq_len:Optional[int]=1024,
-                 n_layers:int=3, d_model=128, n_heads=16, d_k:Optional[int]=None, d_v:Optional[int]=None,
-                 d_ff:int=256, norm:str='BatchNorm', attn_dropout:float=0., dropout:float=0., act:str="gelu", key_padding_mask:bool='auto',
-                 padding_var:Optional[int]=None, attn_mask:Optional[Tensor]=None, res_attention:bool=True, pre_norm:bool=False, store_attn:bool=False,
-                 pe:str='zeros', learn_pe:bool=True, fc_dropout:float=0., head_dropout = 0, padding_patch = None,
-                 pretrain_head:bool=False, head_type = 'flatten', individual = False, revin = True, affine = True, subtract_last = False,
-                 verbose:bool=False, **kwargs):
-
-        super().__init__()
-
-        # RevIn
-        self.revin = revin
-        if self.revin: self.revin_layer = RevIN(c_in, affine=affine, subtract_last=subtract_last)
-
-        # Patching
-        self.patch_len = patch_len
-        self.stride = stride
-        self.padding_patch = padding_patch
-        patch_num = int((context_window - patch_len)/stride + 1)
-        if padding_patch == 'end': # can be modified to general case
-            self.padding_patch_layer = nn.ReplicationPad1d((0, stride))
-            patch_num += 1
-
-        # Backbone
-        self.backbone = TSTiEncoder(c_in, patch_num=patch_num, patch_len=patch_len, max_seq_len=max_seq_len,
-                                n_layers=n_layers, d_model=d_model, n_heads=n_heads, d_k=d_k, d_v=d_v, d_ff=d_ff,
-                                attn_dropout=attn_dropout, dropout=dropout, act=act, key_padding_mask=key_padding_mask, padding_var=padding_var,
-                                attn_mask=attn_mask, res_attention=res_attention, pre_norm=pre_norm, store_attn=store_attn,
-                                pe=pe, learn_pe=learn_pe, verbose=verbose, **kwargs)
-
-        # Head
-        #self.head_nf = d_model * patch_num                                         # Official Code
-        self.head_nf = d_model * 2 * patch_num                                     # For Time2Vec
-        self.n_vars = c_in
-        self.pretrain_head = pretrain_head
-        self.head_type = head_type
-        self.individual = individual
-
-        if self.pretrain_head:
-            self.head = self.create_pretrain_head(self.head_nf, c_in, fc_dropout) # custom head passed as a partial func with all its kwargs
-        elif head_type == 'flatten':
-            self.head = Flatten_Head(self.individual, self.n_vars, self.head_nf, target_window, head_dropout=head_dropout)
-
-
-    def forward(self, z):                                                                   # z: [bs x nvars x seq_len]
-        # norm
-        if self.revin:
-            z = z.permute(0,2,1)
-            z = self.revin_layer(z, 'norm')
-            z = z.permute(0,2,1)
-
-        # do patching
-        if self.padding_patch == 'end':
-            z = self.padding_patch_layer(z)
-        z = z.unfold(dimension=-1, size=self.patch_len, step=self.stride)                   # z: [bs x nvars x patch_num x patch_len]
-        z = z.permute(0,1,3,2)                                                              # z: [bs x nvars x patch_len x patch_num]
-
-        # model
-        z = self.backbone(z)                                                                # z: [bs x nvars x d_model x patch_num]
-        z = self.head(z)                                                                    # z: [bs x nvars x target_window]
-
-        # denorm
-        if self.revin:
-            z = z.permute(0,2,1)
-            z = self.revin_layer(z, 'denorm')
-            z = z.permute(0,2,1)
-        return z
-
-    def create_pretrain_head(self, head_nf, vars, dropout):
-        return nn.Sequential(nn.Dropout(dropout),
-                    nn.Conv1d(head_nf, vars, 1)
-                    )
+from .internal.patchtst_backbone import PatchTST_backbone
+from .internal.model_util import model_util
+from tud_presence_prediction.helpers.profiling.time_profiling import TimeProfiler
 
 class PatchTST(pl.LightningModule):
-    def __init__(self, configs, max_seq_len:Optional[int]=1024, d_k:Optional[int]=None, d_v:Optional[int]=None, norm:str='BatchNorm', attn_dropout:float=0.,
-                 act:str="gelu", key_padding_mask:bool='auto',padding_var:Optional[int]=None, attn_mask:Optional[Tensor]=None, res_attention:bool=True,
-                 pre_norm:bool=False, store_attn:bool=False, pe:str='zeros', learn_pe:bool=True, pretrain_head:bool=False, head_type = 'flatten', verbose:bool=False, **kwargs):
-        super().__init__()
+    
+    def __init__(self, 
+                 future_unknown_feature_count, future_known_covariate_feature_count, input_dim_3, add_day_feature=False, hidden_dim=10, 
+                 window_size=1, use_mask="custom step", pos_weight=1, use_optimizer="Adam", optimizer_beta1=None, optimizer_beta2=None, 
+                 weight_decay=None, fixed_learning_rate=0.001, log_LR=True, use_LR_scheduler=True, LR_scheduler_min=0.000000175, 
+                 LR_scheduler_max=0.0007, LR_scheduler_convergence=0.00016, LR_increase_phase_percentage=0.05, e_layers = 5, n_heads = 4, 
+                 d_ff = 256, dropout = 0.1, fc_dropout = 0.1, head_dropout = 0.1, patch_len = 10, stride = 7, padding_patch = None, revin = True,
+                 affine = True,subtract_last = False,individual = False,max_seq_len:Optional[int]=1024, d_k:Optional[int]=None, 
+                 d_v:Optional[int]=None, norm:str='BatchNorm', attn_dropout:float=0., act:str="gelu", key_padding_mask:bool='auto',
+                 padding_var:Optional[int]=None, attn_mask:Optional[Tensor]=None, res_attention:bool=True, pre_norm:bool=False, store_attn:bool=False, 
+                 pe:str='zeros', learn_pe:bool=True, pretrain_head:bool=False, head_type = 'flatten', verbose:bool=False, 
+                 #enc_in = 2,  # Number of input features/channels
+                 seq_len = 16 * 52,  # Length of the input sequences
+                 pred_len = 16 * 52,  # Prediction length
+                 **kwargs
+                 ):
+
+        
+        super(PatchTST, self).__init__()
+        
+        self.use_mask = use_mask
+        self.add_day_feature = add_day_feature
+        self.use_optimizer = use_optimizer
+        self.optimizer_beta1 = optimizer_beta1
+        self.optimizer_beta2 = optimizer_beta2
+        self.weight_decay = weight_decay
+        self.fixed_learning_rate = fixed_learning_rate
+        self.log_LR = log_LR
+        self.use_LR_scheduler = use_LR_scheduler
+        self.LR_scheduler_min = LR_scheduler_min
+        self.LR_scheduler_max = LR_scheduler_max
+        self.LR_scheduler_convergence = LR_scheduler_convergence
+        self.LR_increase_phase_percentage = LR_increase_phase_percentage
 
         # load parameters
-        c_in = configs.enc_in
-        context_window = configs.seq_len
-        target_window = configs.pred_len
+        c_in = future_unknown_feature_count + future_known_covariate_feature_count #+ input_dim_3
+        context_window = seq_len
+        target_window = pred_len
 
-        n_layers = configs.e_layers
-        n_heads = configs.n_heads
-        d_model = configs.d_model
-        d_ff = configs.d_ff
-        dropout = configs.dropout
-        fc_dropout = configs.fc_dropout
-        head_dropout = configs.head_dropout
+        n_layers = e_layers
+        n_heads = n_heads
+        d_model = hidden_dim
+        d_ff = d_ff
+        dropout = dropout
+        fc_dropout = fc_dropout
+        head_dropout = head_dropout
 
-        individual = configs.individual
+        individual = individual
 
-        patch_len = configs.patch_len
-        stride = configs.stride
-        padding_patch = configs.padding_patch
+        patch_len = patch_len
+        stride = stride
+        padding_patch = padding_patch
 
-        revin = configs.revin
-        affine = configs.affine
-        subtract_last = configs.subtract_last
+        revin = revin
+        affine = affine
+        subtract_last = subtract_last
 
-        self.loss_fun = nn.MSELoss()
-
+        self.pos_weight = torch.tensor([pos_weight]).cuda() if torch.cuda.is_available() else torch.tensor([pos_weight])
+        self.loss_fun = nn.BCEWithLogitsLoss(pos_weight=self.pos_weight)
+        self.fc = nn.Linear(c_in, 1)
 
         # Instantiate model backbone
         self.model = PatchTST_backbone(c_in=c_in, context_window = context_window, target_window=target_window, patch_len=patch_len, stride=stride,
@@ -373,29 +80,87 @@ class PatchTST(pl.LightningModule):
                                   pe=pe, learn_pe=learn_pe, fc_dropout=fc_dropout, head_dropout=head_dropout, padding_patch = padding_patch,
                                   pretrain_head=pretrain_head, head_type=head_type, individual=individual, revin=revin, affine=affine,
                                   subtract_last=subtract_last, verbose=verbose, **kwargs)
+        
+        model_util.configure_logging(self, log_lr = self.log_LR)
+        self.save_hyperparameters()
+        
+        
+    def forward(self, x, x_add=None, batch_idx=None):       # x: [Batch, Day, Time, Channel_x] # x_add: [Batch, Day, Time, Channel_x_add]
+        
+        if x_add == None: 
+            x, x_add, label = x
+        
+        if self.add_day_feature == True:
+            sequence_length = x_add.size(-3)
+            positional_values = torch.tensor([day_encoding/(sequence_length - 1) for day_encoding in range(0, sequence_length)], device=x_add.device)
+            new_feature_tensor = torch.zeros((*x_add.shape[:-2], 1, 1), device=x_add.device)
+            new_feature_tensor[..., :, 0, 0] = positional_values
 
-    def forward(self, x):       # x: [Batch, Input length, Channel]
-
+            repititions = [1 for each_ in new_feature_tensor.shape]
+            repititions[-2] = x_add.shape[-2]
+            new_feature_tensor = new_feature_tensor.repeat(*repititions)
+            
+            x_add = torch.cat((x_add, new_feature_tensor), -1)
+        
+        x = torch.cat((x, x_add), dim=3) # Concatenate x and x_add along the last dimension (dim=3)  x: [Batch, Day, Time, Channel_x + Channel_x_add]
+        
+        prev_size = x.size()
+        
+        x = x.flatten(-3, -2)   # x: [Batch, Input length, Channel]
         x = x.permute(0,2,1)    # x: [Batch, Channel, Input length]
         x = self.model(x)
-        x = x.permute(0,2,1)    # x: [Batch, Input length, Channel]
+        x = x.permute(0,2,1)    # x: [Batch, Pred length, Channel]
+        x = x.view(prev_size)   # x: [Batch, Day, Time, Channel_x + Channel_x_add]
+        x = self.fc(x)          # x: [Batch, Day, Time, 1]
+        
         return x
-
+    
     def training_step(self, batch, batch_idx):
-        inputs, targets = batch
-        outputs = self(inputs)  # forward pass
-        #print(f"Outputs shape: {outputs.shape}, Targets shape: {targets.shape}")  # Debug shapes
-        loss = self.loss_fun(outputs, targets)
-        self.log('train_loss', loss, prog_bar=True)
+        
+        x, x_add, target = batch
+        pred = self(x, x_add, batch_idx)
+
+        mask = ~target.isnan()
+
+        filtered_pred = pred.squeeze(len(pred.shape)-1)[mask]
+        filtered_target = target[mask]
+
+        loss = self.loss_fun(filtered_pred, filtered_target)
+
+        binary_pred = (torch.sigmoid(pred) > 0.5).int()
+        filtered_binary_pred = binary_pred[mask]
+
+        model_util.log(self, loss, filtered_binary_pred, filtered_target, "train")
+        model_util.batch_step(self, self.log_LR, self.use_LR_scheduler)
+
         return loss
 
     def validation_step(self, batch, batch_idx):
-        inputs, targets = batch
-        outputs = self(inputs)  # forward pass
-        #print(f"Validation - Outputs shape: {outputs.shape}, Targets shape: {targets.shape}")  # Debug shapes
-        loss = self.loss_fun(outputs, targets)
-        self.log('val_loss', loss, prog_bar=True)
-        return loss
+        
+        x, x_add, target = batch
+        pred = self(x, x_add)
+
+        mask = ~target.isnan()
+
+        filtered_pred = pred.squeeze(len(pred.shape)-1)[mask]
+        filtered_target = target[mask]
+
+        loss = self.loss_fun(filtered_pred, filtered_target)
+
+        binary_pred = (torch.sigmoid(pred) > 0.5).int()
+        filtered_binary_pred = binary_pred[mask]
+        
+        model_util.log(self, loss, filtered_binary_pred, filtered_target, "val")
+
+        return {'val_loss': loss}
 
     def configure_optimizers(self):
-        return torch.optim.Adam(self.parameters(), lr=1e-3)
+        
+        # Transformer test notes:
+        # LR_scheduler_max default: 0.0007 # suggested by LR finder: 0.03, 0.015, 0.00007; suggested by "Attention is all you need": 0.0007; the original paper for the OneCycleLR called "Super convergence: [...]" suggests very high values up to 6, but that likely doesn't translate 1:1 into PyTorch implementation
+        # LR_scheduler_min default: 0.000000175 # suggested by "Attention is all you need": 0.000000175 
+        # LR_scheduler_convergence default: 0.00016 # suggested by "Attention is all you need": degressivly decreasing value, lower than max_lr. This value is arbitrarily sampled from the formula when assuming that the total training duration is roughly 20 times as long as the warmup phase
+        
+        return model_util.configure_optimizers(self, self.use_optimizer, (self.optimizer_beta1, self.optimizer_beta2), self.weight_decay, self.use_LR_scheduler, 
+                                               self.LR_increase_phase_percentage, self.LR_scheduler_min, self.LR_scheduler_max, self.LR_scheduler_convergence, 
+                                               self.fixed_learning_rate)
