@@ -89,11 +89,28 @@ def positional_encoding(pe, learn_pe, q_len, d_model):
 
 class RevIN(nn.Module):
     """
-    RevIN
+    The RevIN class is a custom implementation of a normalization layer, designed for use in neural networks. 
+    This class extends nn.Module from PyTorch and provides functionality for both normalizing and denormalizing input data.
     """
 
     def __init__(self, num_features: int, eps=1e-5, affine=True, subtract_last=False):
-        super(RevIN, self).__init__()
+        """
+        Args:
+            num_features (int): 
+            The number of features in the input data. This specifies the size of the affine transformation parameters if affine is True.
+            
+            eps (float, optional): 
+            A small constant added to the variance to improve numerical stability during normalization. Defaults to 1e-5.
+            
+            affine (bool, optional): 
+            If True, the layer will have learnable affine parameters (weights and biases). Defaults to True.
+            
+            subtract_last (bool, optional): 
+            If True, normalization is performed by subtracting the last feature from all other features instead of using the mean. Defaults to False.
+        """
+        
+        super().__init__()
+        
         self.num_features = num_features
         self.eps = eps
         self.affine = affine
@@ -148,33 +165,40 @@ class RevIN(nn.Module):
         return x
 
 class TSTiEncoder(nn.Module):
-    def __init__(
-        self,
-        c_in,
-        patch_num,
-        patch_len,
-        max_seq_len=1024,
-        n_layers=3,
-        d_model=128,
-        n_heads=16,
-        d_k=None,
-        d_v=None,
-        d_ff=256,
-        norm="BatchNorm",
-        attn_dropout=0.0,
-        dropout=0.0,
-        act="gelu",
-        store_attn=False,
-        key_padding_mask="auto",
-        padding_var=None,
-        attn_mask=None,
-        res_attention=True,
-        pre_norm=False,
-        pe="zeros",
-        learn_pe=True,
-        verbose=False,
-        **kwargs,
-    ):
+    """
+    The TSTiEncoder class is a custom implementation of a transformer-based encoder specifically designed for time series data. 
+    This class integrates several advanced features, such as Time2Vec encoding and optional positional encoding, to enhance the model's ability to capture complex patterns in time series.
+    """
+    
+    def __init__(self, c_in, patch_num, patch_len, max_seq_len=1024, n_layers=3, d_model=128, n_heads=16, d_k=None, d_v=None, d_ff=256,
+        norm="BatchNorm", attn_dropout=0.0, dropout=0.0, act="gelu", store_attn=False, key_padding_mask="auto", padding_var=None,
+        attn_mask=None, res_attention=True, pre_norm=False, pe="zeros", learn_pe=True, verbose=False, **kwargs,
+        ):
+        
+        """
+        Args:
+            c_in (int): 
+            The number of channels or features in the input data.
+            
+            patch_num (int): 
+            The number of patches each sequence is divided into.
+            
+            patch_len (int): 
+            The length of each patch.
+            
+            max_seq_len, n_layers, d_model, etc.: 
+            Parameters typical for configuring a transformer encoder, including sequence length, number of layers, model dimensionality, number of attention heads, and dropout rates.
+            
+            pe (str): 
+            Type of positional encoding ("zeros" if no positional encoding).
+            
+            learn_pe (bool): 
+            Flag to learn positional encoding parameters dynamically.
+            
+            Time2Vec: 
+            A feature encoding method aimed to capture the periodic properties in the time series data.
+        """
+        
         super().__init__()
 
         self.patch_num = patch_num
@@ -182,9 +206,7 @@ class TSTiEncoder(nn.Module):
 
         # Input encoding
         q_len = patch_num
-        self.W_P = nn.Linear(
-            patch_len, d_model
-        )  # Projection of feature vectors onto a d-dim vector space
+        self.W_P = nn.Linear(patch_len, d_model)  # Projection of feature vectors onto a d-dim vector space
         self.seq_len = q_len
 
         # Positional encoding
@@ -203,28 +225,49 @@ class TSTiEncoder(nn.Module):
 
     def forward(self, x) -> Tensor:
         n_vars = x.shape[1]
+        
         # Input encoding
-        x = x.permute(0, 1, 3, 2)  # x: [bs x nvars x patch_num x patch_len]
-       #x = self.W_P(x)                                                          # x: [bs x nvars x patch_num x d_model]
-        x = self.time2vec(x)                                                     # [bs x nvars x patch_num x 2*d_model]
+        x = x.permute(0, 1, 3, 2)                                                 # x: [bs x nvars x patch_num x patch_len]
+        #x = self.W_P(x)                                                          # x: [bs x nvars x patch_num x d_model]
+        x = self.time2vec(x)                                                      # [bs x nvars x patch_num x 2*d_model]
 
-        u = torch.reshape(
-            x, (x.shape[0] * x.shape[1], x.shape[2], x.shape[3])
-        )  # u: [bs * nvars x patch_num x d_model]
+        u = torch.reshape(x, (x.shape[0] * x.shape[1], x.shape[2], x.shape[3]))   # u: [bs * nvars x patch_num x 2*d_model]
         #u = self.dropout(u + self.W_pos)                                         # u: [bs * nvars x patch_num x d_model]
-        u = self.dropout(u)                                                      # For Time2Vec
+        u = self.dropout(u)                                                       # For Time2Vec u: [bs * nvars x patch_num x 2*d_model]
 
         # Encoder
-        z = self.encoder(u)  # z: [bs * nvars x patch_num x d_model]
-        z = torch.reshape(
-            z, (-1, n_vars, z.shape[-2], z.shape[-1])
-        )  # z: [bs x nvars x patch_num x d_model]
-        z = z.permute(0, 1, 3, 2)  # z: [bs x nvars x d_model x patch_num]
+        z = self.encoder(u)                                                       # z: [bs * nvars x patch_num x 2*d_model]
+        z = torch.reshape(z, (-1, n_vars, z.shape[-2], z.shape[-1]))              # z: [bs x nvars x patch_num x 2*d_model]
+        z = z.permute(0, 1, 3, 2)                                                 # z: [bs x nvars x 2*d_model x patch_num]
 
         return z
 
 class Flatten_Head(nn.Module):
+    """
+    The Flatten_Head class in PyTorch is a specialized neural network module designed for flattening and linearly transforming multidimensional time series data into a target window size. 
+    This module is particularly useful for tasks that involve predictions over multiple future time steps.
+    """
+    
     def __init__(self, individual, n_vars, nf, target_window, head_dropout=0):
+        
+        """
+        Args:
+            individual (bool): 
+            Determines whether separate linear transformations should be applied to each variable in the input data. If True, each variable gets its own set of linear, flatten, and dropout layers.
+            
+            n_vars (int): 
+            The number of variables in the input data. This is used to define the number of separate modules when individual is True.
+            
+            nf (int): 
+            The number of features in the flattened input that each linear layer will receive. This typically corresponds to the flattened dimensions of the input tensor.
+            
+            target_window (int): 
+            The size of the output window for each variable, representing the number of time steps to predict.
+            
+            head_dropout (float): 
+            The dropout rate to apply to the output of the linear transformation to prevent overfitting.
+        """
+        
         super().__init__()
 
         self.individual = individual
@@ -247,11 +290,11 @@ class Flatten_Head(nn.Module):
         if self.individual:
             x_out = []
             for i in range(self.n_vars):
-                z = self.flattens[i](x[:, i, :, :])  # z: [bs x d_model * patch_num]
-                z = self.linears[i](z)  # z: [bs x target_window]
+                z = self.flattens[i](x[:, i, :, :])     # z: [bs x 2*d_model * patch_num]
+                z = self.linears[i](z)                  # z: [bs x target_window]
                 z = self.dropouts[i](z)
                 x_out.append(z)
-            x = torch.stack(x_out, dim=1)  # x: [bs x nvars x target_window]
+            x = torch.stack(x_out, dim=1)               # x: [bs x nvars x target_window]
         else:
             x = self.flatten(x)
             x = self.linear(x)
@@ -259,44 +302,21 @@ class Flatten_Head(nn.Module):
         return x
 
 class PatchTST_backbone(nn.Module):
-    def __init__(
-        self,
-        c_in: int,
-        context_window: int,
-        target_window: int,
-        patch_len: int,
-        stride: int,
-        max_seq_len: Optional[int] = 1024,
-        n_layers: int = 3,
-        d_model: int = 128,
-        n_heads: int = 16,
-        d_k: Optional[int] = None,
-        d_v: Optional[int] = None,
-        d_ff: int = 256,
-        norm: str = "BatchNorm",
-        attn_dropout: float = 0.0,
-        dropout: float = 0.0,
-        act: str = "gelu",
-        key_padding_mask: bool = "auto",
-        padding_var: Optional[int] = None,
-        attn_mask: Optional[Tensor] = None,
-        res_attention: bool = True,
-        pre_norm: bool = False,
-        store_attn: bool = False,
-        pe: str = "zeros",
-        learn_pe: bool = True,
-        fc_dropout: float = 0.0,
-        head_dropout=0,
-        padding_patch=None,
-        pretrain_head: bool = False,
-        head_type="flatten",
-        individual=False,
-        revin=True,
-        affine=True,
-        subtract_last=False,
-        verbose: bool = False,
+    """
+    The PatchTST_backbone class is a comprehensive neural network module designed for time series data processing, built using PyTorch. 
+    This class embodies a sophisticated model architecture that combines multiple components, such as reversible instance normalization (RevIN), patch-based encoding, and a transformer encoder (TSTiEncoder), with a versatile output head that can be customized for specific tasks.
+    """
+    
+    def __init__(self, c_in: int, context_window: int, target_window: int, patch_len: int, stride: int, max_seq_len: Optional[int] = 1024,
+        n_layers: int = 3, d_model: int = 128, n_heads: int = 16, d_k: Optional[int] = None, d_v: Optional[int] = None, d_ff: int = 256,
+        norm: str = "BatchNorm", attn_dropout: float = 0.0, dropout: float = 0.0, act: str = "gelu", key_padding_mask: bool = "auto",
+        padding_var: Optional[int] = None, attn_mask: Optional[Tensor] = None, res_attention: bool = True, pre_norm: bool = False,
+        store_attn: bool = False, pe: str = "zeros", learn_pe: bool = True, fc_dropout: float = 0.0, head_dropout=0, padding_patch=None,
+        pretrain_head: bool = False, head_type="flatten", individual=False, revin=True, affine=True, subtract_last=False, verbose: bool = False,
         **kwargs,
-    ):
+        ):
+        
+        
         super().__init__()
 
         # RevIn
@@ -314,34 +334,15 @@ class PatchTST_backbone(nn.Module):
             patch_num += 1
 
         # Backbone
-        self.backbone = TSTiEncoder(
-            c_in,
-            patch_num=patch_num,
-            patch_len=patch_len,
-            max_seq_len=max_seq_len,
-            n_layers=n_layers,
-            d_model=d_model,
-            n_heads=n_heads,
-            d_k=d_k,
-            d_v=d_v,
-            d_ff=d_ff,
-            attn_dropout=attn_dropout,
-            dropout=dropout,
-            act=act,
-            key_padding_mask=key_padding_mask,
-            padding_var=padding_var,
-            attn_mask=attn_mask,
-            res_attention=res_attention,
-            pre_norm=pre_norm,
-            store_attn=store_attn,
-            pe=pe,
-            learn_pe=learn_pe,
-            verbose=verbose,
+        self.backbone = TSTiEncoder(c_in, patch_num=patch_num, patch_len=patch_len, max_seq_len=max_seq_len, n_layers=n_layers,
+            d_model=d_model, n_heads=n_heads, d_k=d_k, d_v=d_v, d_ff=d_ff, attn_dropout=attn_dropout, dropout=dropout, act=act,
+            key_padding_mask=key_padding_mask,padding_var=padding_var,attn_mask=attn_mask,res_attention=res_attention,
+            pre_norm=pre_norm, store_attn=store_attn, pe=pe, learn_pe=learn_pe, verbose=verbose,
             **kwargs,
-        )
+            )
 
         # Head
-        #self.head_nf = d_model * patch_num                                         # Official Code
+        #self.head_nf = d_model * patch_num                                        # Official Code
         self.head_nf = d_model * 2 * patch_num                                     # For Time2Vec
         self.n_vars = c_in
         self.pretrain_head = pretrain_head
@@ -369,14 +370,12 @@ class PatchTST_backbone(nn.Module):
         # Patching
         if self.padding_patch == "end":
             z = self.padding_patch_layer(z)
-        z = z.unfold(
-            dimension=-1, size=self.patch_len, step=self.stride
-        )  # z: [bs x nvars x patch_num x patch_len]
-        z = z.permute(0, 1, 3, 2)  # z: [bs x nvars x patch_len x patch_num]
+        z = z.unfold(dimension=-1, size=self.patch_len, step=self.stride)           # z: [bs x nvars x patch_num x patch_len]
+        z = z.permute(0, 1, 3, 2)                                                   # z: [bs x nvars x patch_len x patch_num]
 
         # Backbone
-        z = self.backbone(z)  # z: [bs x nvars x d_model x patch_num]
-        z = self.head(z)  # z: [bs x nvars x target_window]
+        z = self.backbone(z)                                                        # z: [bs x nvars x 2*d_model x patch_num]
+        z = self.head(z)                                                            # z: [bs x nvars x target_window]
 
         # Denormalization
         if self.revin:

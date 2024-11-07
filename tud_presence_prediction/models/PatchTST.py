@@ -28,7 +28,7 @@ class PatchTST(pl.LightningModule):
                  ):
 
         
-        super(PatchTST, self).__init__()
+        super().__init__()
         
         self.use_mask = use_mask
         self.add_day_feature = add_day_feature
@@ -102,11 +102,13 @@ class PatchTST(pl.LightningModule):
             
             x_add = torch.cat((x_add, new_feature_tensor), -1)
         
-        x = torch.cat((x, x_add), dim=3) # Concatenate x and x_add along the last dimension (dim=3)  x: [Batch, Day, Time, Channel_x + Channel_x_add]
+        x = torch.cat((x, x_add), dim = -1) # Concatenate x and x_add along the last dimension (dim=3)  x: [Batch, Day, Time, Channel_x + Channel_x_add]
         
         prev_size = x.size()
         
         x = x.flatten(-3, -2)   # x: [Batch, Input length, Channel]
+        if x.dim() < 3:         # Check if the batch dimension is missing
+            x = x.unsqueeze(0)  # Add the batch dimension for evaluation
         x = x.permute(0,2,1)    # x: [Batch, Channel, Input length]
         x = self.model(x)
         x = x.permute(0,2,1)    # x: [Batch, Pred length, Channel]
