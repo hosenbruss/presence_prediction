@@ -37,7 +37,7 @@ class data_processing_util:
     urls = [f'https://rl.green-convenience.com/api/v1/positions/convert/${user_id_columns[1]}/${user_id_columns[2]}',
             f"https://rl.green-convenience.com/api/v1/positions/preprocess/${user_id_columns[1]}/${user_id_columns[2]}/"]
     
-    padding_value = -1
+    padding_value = 2
 
     @staticmethod
     def get_all_users():

@@ -15,15 +15,17 @@ class PatchTST(pl.LightningModule):
                  future_unknown_feature_count, future_known_covariate_feature_count, input_dim_3, add_day_feature=False, hidden_dim=10, 
                  window_size=1, use_mask="custom step", pos_weight=1, use_optimizer="Adam", optimizer_beta1=None, optimizer_beta2=None, 
                  weight_decay=None, fixed_learning_rate=0.001, log_LR=True, use_LR_scheduler=True, LR_scheduler_min=0.000000175, 
-                 LR_scheduler_max=0.0007, LR_scheduler_convergence=0.00016, LR_increase_phase_percentage=0.05, e_layers = 5, n_heads = 4, 
-                 d_ff = 256, dropout = 0.1, fc_dropout = 0.1, head_dropout = 0.1, patch_len = 10, stride = 7, padding_patch = None, revin = True,
+                 LR_scheduler_max=0.0007, LR_scheduler_convergence=0.00016, LR_increase_phase_percentage=0.05, e_layers = 6, n_heads = 4, 
+                 d_ff = 256, dropout = 0.1, fc_dropout = 0.1, head_dropout = 0.1, patch_len = 10, stride = 7, padding_patch = None, revin = False,
                  affine = True,subtract_last = False,individual = False,max_seq_len:Optional[int]=1024, d_k:Optional[int]=None, 
                  d_v:Optional[int]=None, norm:str='BatchNorm', attn_dropout:float=0., act:str="gelu", key_padding_mask:bool='auto',
-                 padding_var:Optional[int]=None, attn_mask:Optional[Tensor]=None, res_attention:bool=True, pre_norm:bool=False, store_attn:bool=False, 
-                 pe:str='zeros', learn_pe:bool=True, pretrain_head:bool=False, head_type = 'flatten', verbose:bool=False, 
+                 padding_var:Optional[int]=None, attn_mask:Optional[Tensor]=None, res_attention:bool=True, pre_norm:bool=False, store_attn:bool=False,
+                 learn_pe:bool=True, pretrain_head:bool=False, head_type = 'flatten', verbose:bool=False, 
                  #enc_in = 2,  # Number of input features/channels
+                 use_time2vec=True,
+                 pe:str='gauss', # Works when use_time2vec is False
                  seq_len = 16 * 52,  # Length of the input sequences
-                 pred_len = 16 * 52,  # Prediction length
+                 pred_len = 16 * 52,  # Prediction length, here same as seq_len
                  **kwargs
                  ):
 
@@ -47,11 +49,14 @@ class PatchTST(pl.LightningModule):
         # load parameters
         c_in = future_unknown_feature_count + future_known_covariate_feature_count #+ input_dim_3
         context_window = seq_len
-        target_window = pred_len
+        target_window = seq_len
 
         n_layers = e_layers
         n_heads = n_heads
-        d_model = hidden_dim
+        if use_time2vec:
+            d_model = hidden_dim
+        else:
+            d_model = hidden_dim * 2
         d_ff = d_ff
         dropout = dropout
         fc_dropout = fc_dropout
@@ -79,7 +84,7 @@ class PatchTST(pl.LightningModule):
                                   attn_mask=attn_mask, res_attention=res_attention, pre_norm=pre_norm, store_attn=store_attn,
                                   pe=pe, learn_pe=learn_pe, fc_dropout=fc_dropout, head_dropout=head_dropout, padding_patch = padding_patch,
                                   pretrain_head=pretrain_head, head_type=head_type, individual=individual, revin=revin, affine=affine,
-                                  subtract_last=subtract_last, verbose=verbose, **kwargs)
+                                  subtract_last=subtract_last, verbose=verbose, use_time2vec=use_time2vec, **kwargs)
         
         model_util.configure_logging(self, log_lr = self.log_LR)
         self.save_hyperparameters()

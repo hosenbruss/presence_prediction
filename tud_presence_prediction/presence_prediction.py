@@ -13,7 +13,7 @@ import numbers
 
 from datetime import date, time, datetime, timedelta
 from pytorch_lightning.loggers import CSVLogger
-from pytorch_lightning.callbacks import ModelCheckpoint, LearningRateMonitor
+from pytorch_lightning.callbacks import ModelCheckpoint, LearningRateMonitor, EarlyStopping  
 from tqdm import tqdm 
 from pytorch_lightning.tuner import Tuner
 from torch.utils.data import DataLoader, ConcatDataset
@@ -220,6 +220,10 @@ class presence_prediction:
             monitor=None
         ) 
         checkpoints.append(last_checkpoint_callback)
+        
+        '''early_stopping_callback = EarlyStopping(monitor='val_loss', patience=10, mode='min', verbose=True, min_delta=0.00)
+        checkpoints.append(early_stopping_callback)'''
+
 
         # ensure reproducability of results
         if self.deterministic == True: pl.seed_everything(2, workers=True)

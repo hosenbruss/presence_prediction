@@ -172,7 +172,7 @@ class TSTiEncoder(nn.Module):
     
     def __init__(self, c_in, patch_num, patch_len, max_seq_len=1024, n_layers=3, d_model=128, n_heads=16, d_k=None, d_v=None, d_ff=256,
         norm="BatchNorm", attn_dropout=0.0, dropout=0.0, act="gelu", store_attn=False, key_padding_mask="auto", padding_var=None,
-        attn_mask=None, res_attention=True, pre_norm=False, pe="zeros", learn_pe=True, verbose=False, **kwargs,
+        attn_mask=None, res_attention=True, pre_norm=False, pe="zeros", learn_pe=True, verbose=False, use_time2vec=True, **kwargs,
         ):
         
         """
@@ -218,22 +218,30 @@ class TSTiEncoder(nn.Module):
         # Residual dropout
         self.dropout = nn.Dropout(dropout)
 
+        self.use_time2vec = use_time2vec
+
         # Encoder
-        #self.encoder_layer = nn.TransformerEncoderLayer(d_model=d_model, nhead=n_heads, dropout=dropout, activation=act, batch_first=True) # Official Code
-        self.encoder_layer = nn.TransformerEncoderLayer(d_model=d_model * 2, nhead=n_heads, dropout=dropout, activation=act, batch_first=True) # For Time2Vec
+        if use_time2vec:
+            self.encoder_layer = nn.TransformerEncoderLayer(d_model=d_model * 2, nhead=n_heads, dropout=dropout, activation=act, batch_first=True) # For Time2Vec
+        else:
+            self.encoder_layer = nn.TransformerEncoderLayer(d_model=d_model, nhead=n_heads, dropout=dropout, activation=act, batch_first=True) # Official Code
         self.encoder = nn.TransformerEncoder(self.encoder_layer, num_layers=n_layers)
 
     def forward(self, x) -> Tensor:
         n_vars = x.shape[1]
         
         # Input encoding
-        x = x.permute(0, 1, 3, 2)                                                 # x: [bs x nvars x patch_num x patch_len]
-        #x = self.W_P(x)                                                          # x: [bs x nvars x patch_num x d_model]
-        x = self.time2vec(x)                                                      # [bs x nvars x patch_num x 2*d_model]
+        x = x.permute(0, 1, 3, 2)                                                    # x: [bs x nvars x patch_num x patch_len]
+        if self.use_time2vec:
+            x = self.time2vec(x)                                                     # x: [bs x nvars x patch_num x 2*d_model]
+        else:
+            x = self.W_P(x)                                                          # x: [bs x nvars x patch_num x d_model]
 
-        u = torch.reshape(x, (x.shape[0] * x.shape[1], x.shape[2], x.shape[3]))   # u: [bs * nvars x patch_num x 2*d_model]
-        #u = self.dropout(u + self.W_pos)                                         # u: [bs * nvars x patch_num x d_model]
-        u = self.dropout(u)                                                       # For Time2Vec u: [bs * nvars x patch_num x 2*d_model]
+        u = torch.reshape(x, (x.shape[0] * x.shape[1], x.shape[2], x.shape[3]))      # u: [bs * nvars x patch_num x 2*d_model or d_model]
+        if self.use_time2vec:
+            u = self.dropout(u)                                                      # u: [bs * nvars x patch_num x 2*d_model]
+        else:
+            u = self.dropout(u + self.W_pos)                                         # u: [bs * nvars x patch_num x d_model]
 
         # Encoder
         z = self.encoder(u)                                                       # z: [bs * nvars x patch_num x 2*d_model]
@@ -284,6 +292,7 @@ class Flatten_Head(nn.Module):
         else:
             self.flatten = nn.Flatten(start_dim=-2)
             self.linear = nn.Linear(nf, target_window)
+            self.target_window=target_window
             self.dropout = nn.Dropout(head_dropout)
 
     def forward(self, x):
@@ -313,6 +322,7 @@ class PatchTST_backbone(nn.Module):
         padding_var: Optional[int] = None, attn_mask: Optional[Tensor] = None, res_attention: bool = True, pre_norm: bool = False,
         store_attn: bool = False, pe: str = "zeros", learn_pe: bool = True, fc_dropout: float = 0.0, head_dropout=0, padding_patch=None,
         pretrain_head: bool = False, head_type="flatten", individual=False, revin=True, affine=True, subtract_last=False, verbose: bool = False,
+        use_time2vec=True,
         **kwargs,
         ):
         
@@ -337,13 +347,15 @@ class PatchTST_backbone(nn.Module):
         self.backbone = TSTiEncoder(c_in, patch_num=patch_num, patch_len=patch_len, max_seq_len=max_seq_len, n_layers=n_layers,
             d_model=d_model, n_heads=n_heads, d_k=d_k, d_v=d_v, d_ff=d_ff, attn_dropout=attn_dropout, dropout=dropout, act=act,
             key_padding_mask=key_padding_mask,padding_var=padding_var,attn_mask=attn_mask,res_attention=res_attention,
-            pre_norm=pre_norm, store_attn=store_attn, pe=pe, learn_pe=learn_pe, verbose=verbose,
+            pre_norm=pre_norm, store_attn=store_attn, pe=pe, learn_pe=learn_pe, verbose=verbose, use_time2vec=use_time2vec,
             **kwargs,
             )
 
         # Head
-        #self.head_nf = d_model * patch_num                                        # Official Code
-        self.head_nf = d_model * 2 * patch_num                                     # For Time2Vec
+        if use_time2vec:
+            self.head_nf = d_model * 2 * patch_num 
+        else:
+            self.head_nf = d_model * patch_num
         self.n_vars = c_in
         self.pretrain_head = pretrain_head
         self.head_type = head_type
