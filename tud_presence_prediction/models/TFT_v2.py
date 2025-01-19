@@ -44,9 +44,9 @@ class TFT_v2(pl.LightningModule):
         model_util.configure_logging(self, log_lr = self.log_LR)
         self.save_hyperparameters()
 
-        seq_length = 16*52
-        pred_len = 4*52
-        encode_length = seq_length - pred_len
+        self.seq_length = 16*52
+        self.pred_len = 1*52
+        self.encode_length = self.seq_length - self.pred_len
         
         config = {
                     'device': 'cuda' if torch.cuda.is_available() else 'cpu',
@@ -62,11 +62,11 @@ class TFT_v2(pl.LightningModule):
                     'dropout': 0.1,
                     'embedding_dim': 16,  # Embedding dimension for categorical variables
                     'attn_heads': 4,  # Number of attention heads
-                    'seq_length': seq_length,  # Sequence length
+                    'seq_length': self.seq_length,  # Sequence length
                     'num_masked_series': 0,  # Adjust if masking is used
                     'pos_weight': 1.0,  # Adjust based on class imbalance
                     # Add other necessary hyperparameters...
-                    'encode_length' : encode_length, 
+                    'encode_length' : self.encode_length, 
                     'static_embedding_vocab_sizes' : [1],
                     'time_varying_embedding_vocab_sizes' : [3, 3, 3, 3, 3, 3, 3, 3, 3]
                 }
@@ -143,7 +143,7 @@ class TFT_v2(pl.LightningModule):
         pred = self(x, x_add, batch_idx) #[batch_size, 4*52 , 1]
         
         target_reshaped = target.view(target.shape[0], -1) #[10, 832]
-        target_decoder = target_reshaped[:, 624:] # [10, 208]
+        target_decoder = target_reshaped[:, self.encode_length:] # [10, 208]
 
         pred_flat = pred.squeeze(-1)              # [10, 208]
 
@@ -169,7 +169,7 @@ class TFT_v2(pl.LightningModule):
         pred = self(x, x_add)
 
         target_reshaped = target.view(target.shape[0], -1) #[10, 832]
-        target_decoder = target_reshaped[:, 624:] # [10, 208]
+        target_decoder = target_reshaped[:, self.encode_length:] # [10, 208]
 
         pred_flat = pred.squeeze(-1)              # [10, 208]
 
