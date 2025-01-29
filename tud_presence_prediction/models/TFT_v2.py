@@ -57,15 +57,14 @@ class TFT_v2(pl.LightningModule):
                     'time_varying_real_variables_decoder': 5,  # Typically same as encoder
                     'num_quantiles': 1,  # For binary classification
                     'valid_quantiles': [0.5],  # Median
-                    'lstm_hidden_dimension': 64,  # Example hidden size
-                    'lstm_layers': 2,  # Number of LSTM layers
+                    'lstm_hidden_dimension': 64,
+                    'lstm_layers': 2,
                     'dropout': 0.1,
                     'embedding_dim': 16,  # Embedding dimension for categorical variables
-                    'attn_heads': 4,  # Number of attention heads
+                    'attn_heads': 4,
                     'seq_length': self.seq_length,  # Sequence length
                     'num_masked_series': 0,  # Adjust if masking is used
                     'pos_weight': 1.0,  # Adjust based on class imbalance
-                    # Add other necessary hyperparameters...
                     'encode_length' : self.encode_length, 
                     'static_embedding_vocab_sizes' : [1],
                     'time_varying_embedding_vocab_sizes' : [3, 3, 3, 3, 3, 3, 3, 3, 3]
@@ -88,18 +87,14 @@ class TFT_v2(pl.LightningModule):
             repititions[-2] = x_add.shape[-2]
             new_feature_tensor = new_feature_tensor.repeat(*repititions)
             
-            x_add = torch.cat((x_add, new_feature_tensor), -1)
+            x_add = torch.cat((x_add, new_feature_tensor), -1)                
 
-        #x = self.time2vec(x)
-        #x_add = self.weather_embedding(x_add)
-        #x = x + x_add                
-
-        prev_size = x.size()    # [batch, day, time, feature] or [day, time, feature] 
-        x = x.flatten(-3, -2)   # [batch, day x time, feature] or [day x time, feature]
+        prev_size = x.size()            # [batch, day, time, feature] or [day, time, feature] 
+        x = x.flatten(-3, -2)           # [batch, day x time, feature] or [day x time, feature]
         x_add = x_add.flatten(-3, -2)   # [batch, day x time, feature] or [day x time, feature]
-        if x.dim() < 3:         # Check if the batch dimension is missing
-            x = x.unsqueeze(0)  # Add the batch dimension for evaluation
-        if x_add.dim() < 3:         # Check if the batch dimension is missing
+        if x.dim() < 3:                 # Check if the batch dimension is missing
+            x = x.unsqueeze(0)          # Add the batch dimension for evaluation
+        if x_add.dim() < 3:             # Check if the batch dimension is missing
             x_add = x_add.unsqueeze(0)  # Add the batch dimension for evaluation
         
         batch_size = x.size(0)
@@ -113,39 +108,26 @@ class TFT_v2(pl.LightningModule):
         # Concatenate real and categorical variables along the last dimension
         inputs = torch.cat([x, x_add], dim=-1)  # Shape: [batch_size, seq_len, 14]
 
-        #debug
-        '''print("Final input shape:", inputs.shape)
-        for cat_idx in range(4, 14):  # The columns you treat as categorical
-            col_min = inputs[..., cat_idx].min()
-            col_max = inputs[..., cat_idx].max()
-            print(f"Cat col {cat_idx} -> min={col_min.item()}, max={col_max.item()}")'''
-
-        
         # Create the input dictionary for TFT
         tft_input = {
-            'identifier': identifier,  # No static variables
+            'identifier': identifier,   # No static variables
             'inputs': inputs            # Time-varying variables
         }
 
         # Forward pass through TFT
-        output, *others = self.model(tft_input)  # [batch_size, pred_len, 1]
-        
-        #day, time = prev_size[-3], prev_size[-2]  # day and time from the original input size
-        #output = output.view(batch_size, day, time, 1)  # [batch, day, time, 1]
-        
-        #output = self.fc(output) 
+        output, *others = self.model(tft_input)  # [batch_size, pred_len, 1] 
 
-        return output #[batch_size, 4*52 , 1]
+        return output                            #[batch_size, self.pred_len, 1]
     
 
     def training_step(self, batch, batch_idx):
         x, x_add, target = batch
-        pred = self(x, x_add, batch_idx) #[batch_size, 4*52 , 1]
+        pred = self(x, x_add, batch_idx)                     #[batch_size, pred_len , 1]
         
-        target_reshaped = target.view(target.shape[0], -1) #[10, 832]
-        target_decoder = target_reshaped[:, self.encode_length:] # [10, 208]
+        target_flat = target.flatten(start_dim=1)            #[batch,full_len]
+        target_decoder = target_flat[:, self.encode_length:] #[batch, pred_len]
 
-        pred_flat = pred.squeeze(-1)              # [10, 208]
+        pred_flat = pred.squeeze(-1)                         # [batch, pred_len]
 
         mask = ~target_decoder.isnan()
 

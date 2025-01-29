@@ -1,7 +1,7 @@
 from tud_presence_prediction.presence_prediction import presence_prediction
 
-action = "train"                    # action to perform (see below)
-version = "3"                       # local trained version of the model; needed for prediction and evaluation
+action = "evaluate"                    # action to perform (see below)
+version = "14"                       # local trained version of the model; needed for prediction and evaluation
 
 
 if action == "train":
@@ -12,10 +12,11 @@ if action == "train":
         batch_size=10,              # should be adapted to the accelerator
         sequence_size=[16,],        
         stride_size=1,              
+        split=30,
 
-        logging_mode="full",        # may be switched to "text" if image generation causes issues on servers
+        #logging_mode="full",        # may be switched to "text" if image generation causes issues on servers
         extrapolation="none",       
-        epochs=150                  # exemplary value
+        epochs=100                  # exemplary value
     )
 
     test_presence_prediction.train()
@@ -65,10 +66,11 @@ elif action == "evaluate":
         data_procurer_file = "dynamic_multiuser",
         sequence_size=[16,],
         stride_size=1,
+        split=30,
 
         extrapolation="none", 
         version=version
     )
 
     # Exemplary settings: window_size_step=sequence_size, window_offset_step=1 (maximum variations), prediction_length_step=1, prediction_length_max=3.
-    test_presence_prediction.evaluate(window_size_step=16, window_offset_step=1, prediction_length_step=1, prediction_length_max=1)
+    test_presence_prediction.evaluate(window_size_step=16, window_offset_step=1, prediction_length_step=1, prediction_length_max=5)

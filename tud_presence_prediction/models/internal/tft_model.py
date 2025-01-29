@@ -329,13 +329,7 @@ class tft_model(nn.Module):
         
         return output, hidden
 
-    '''#Debug
-    for i in range(self.time_varying_categoical_variables):
-        cat_column = x[:, :, self.time_varying_real_variables_encoder + i]
-        print(f"Categorical col {i} -> min={cat_column.min()}, max={cat_column.max()}")'''
-
     
-
     def forward(self, x):
 
         ##inputs should be in this order

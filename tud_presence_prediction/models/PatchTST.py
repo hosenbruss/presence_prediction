@@ -16,15 +16,15 @@ class PatchTST(pl.LightningModule):
                  window_size=1, use_mask="custom step", pos_weight=1, use_optimizer="Adam", optimizer_beta1=None, optimizer_beta2=None, 
                  weight_decay=None, fixed_learning_rate=0.001, log_LR=True, use_LR_scheduler=True, LR_scheduler_min=0.000000175, 
                  LR_scheduler_max=0.0007, LR_scheduler_convergence=0.00016, LR_increase_phase_percentage=0.05, e_layers = 6, n_heads = 4, 
-                 d_ff = 256, dropout = 0.1, fc_dropout = 0.1, head_dropout = 0.1, patch_len = 10, stride = 7, padding_patch = None, revin = False,
+                 d_ff = 256, dropout = 0.1, fc_dropout = 0.2, head_dropout = 0.1, patch_len = 10, stride = 7, padding_patch = None, revin = False,
                  affine = True,subtract_last = False,individual = False,max_seq_len:Optional[int]=1024, d_k:Optional[int]=None, 
                  d_v:Optional[int]=None, norm:str='BatchNorm', attn_dropout:float=0., act:str="gelu", key_padding_mask:bool='auto',
                  padding_var:Optional[int]=None, attn_mask:Optional[Tensor]=None, res_attention:bool=True, pre_norm:bool=False, store_attn:bool=False,
                  learn_pe:bool=True, pretrain_head:bool=False, head_type = 'flatten', verbose:bool=False, 
                  #enc_in = 2,  # Number of input features/channels
                  use_time2vec=True,
-                 pe:str='gauss', # Works when use_time2vec is False
-                 seq_len = 16 * 52,  # Length of the input sequences
+                 pe:str='gauss',      # Works when use_time2vec is False
+                 seq_len = 16 * 52,   # Length of the input sequences
                  pred_len = 16 * 52,  # Prediction length, here same as seq_len
                  **kwargs
                  ):
@@ -47,7 +47,7 @@ class PatchTST(pl.LightningModule):
         self.LR_increase_phase_percentage = LR_increase_phase_percentage
 
         # load parameters
-        c_in = future_unknown_feature_count + future_known_covariate_feature_count #+ input_dim_3
+        c_in = future_unknown_feature_count + future_known_covariate_feature_count # + input_dim_3
         context_window = seq_len
         target_window = seq_len
 
@@ -75,6 +75,7 @@ class PatchTST(pl.LightningModule):
         self.pos_weight = torch.tensor([pos_weight]).cuda() if torch.cuda.is_available() else torch.tensor([pos_weight])
         self.loss_fun = nn.BCEWithLogitsLoss(pos_weight=self.pos_weight)
         self.fc = nn.Linear(c_in, 1)
+        self.fc_dropout = nn.Dropout(p = fc_dropout)
 
         # Instantiate model backbone
         self.model = PatchTST_backbone(c_in=c_in, context_window = context_window, target_window=target_window, patch_len=patch_len, stride=stride,
@@ -119,6 +120,7 @@ class PatchTST(pl.LightningModule):
         x = x.permute(0,2,1)    # x: [Batch, Pred length, Channel]
         x = x.view(prev_size)   # x: [Batch, Day, Time, Channel_x + Channel_x_add]
         x = self.fc(x)          # x: [Batch, Day, Time, 1]
+        x = self.fc_dropout(x)
         
         return x
     

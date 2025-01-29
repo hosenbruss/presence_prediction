@@ -19,7 +19,7 @@ class Transformer_V2_regressive(pl.LightningModule):
     During prediction time, functions provided by the 'model_util.py' file may be used to set this models desired prediction length. Other parameters will be loaded from the checkpoint generated during training.
     """
 
-    def __init__(self, future_unknown_feature_count, future_known_covariate_feature_count, input_dim_3, hidden_dim=10, classification_layers=1, positional_encoding="time2vec", add_day_feature=False, transformer_head_count=4, transformer_linear_dim=2048, transformer_layer_count=6, transformer_activiation_func="relu", transformer_layer_norm_first=False, transformer_dropout=0.1, use_combined_loss=False, secondary_loss_func=torch.nn.MSELoss, secondary_loss_weight=0.5, training_mode="auto-regressive", change_to_auto_regression=-1, prediction_step_length=(0,26), prediction_total_length=1, use_mask="custom step", pos_weight=1, empty_slot_value=-1, use_optimizer="AdamW", optimizer_beta1=None, optimizer_beta2=None, weight_decay=None, fixed_learning_rate=0.001, log_LR=True, use_LR_scheduler=True, LR_scheduler_min=0.000000175, LR_scheduler_max=0.00009, LR_scheduler_convergence=0.000016, LR_increase_phase_percentage=0.05):
+    def __init__(self, future_unknown_feature_count, future_known_covariate_feature_count, input_dim_3, hidden_dim=10, classification_layers=1, positional_encoding="time2vec", add_day_feature=False, transformer_head_count=4, transformer_linear_dim=2048, transformer_layer_count=6, transformer_activiation_func="relu", transformer_layer_norm_first=False, transformer_dropout=0.1, fc_dropout = 0.2, use_combined_loss=False, secondary_loss_func=torch.nn.MSELoss, secondary_loss_weight=0.5, training_mode="auto-regressive", change_to_auto_regression=-1, prediction_step_length=(0,26), prediction_total_length=1, use_mask="custom step", pos_weight=1, empty_slot_value=-1, use_optimizer="AdamW", optimizer_beta1=None, optimizer_beta2=None, weight_decay=None, fixed_learning_rate=0.001, log_LR=True, use_LR_scheduler=True, LR_scheduler_min=0.000000175, LR_scheduler_max=0.00009, LR_scheduler_convergence=0.000016, LR_increase_phase_percentage=0.05):
         """
         Initializes the model with the given parameters.
 
@@ -67,6 +67,7 @@ class Transformer_V2_regressive(pl.LightningModule):
                 layer_list.append(torch.nn.Linear(transformer_input_dims, transformer_input_dims))
             self.linear_classification = torch.nn.Sequential(*layer_list)
         self.fc = nn.Linear(transformer_input_dims, 1)
+        self.fc_dropout = nn.Dropout(p = fc_dropout)
 
         self.classification_layers = classification_layers
         self.add_day_feature = add_day_feature
@@ -199,7 +200,8 @@ class Transformer_V2_regressive(pl.LightningModule):
         classification_results = transformer_prediction
         if self.classification_layers > 1:
             classification_results = self.linear_classification(classification_results)
-        output = self.fc(classification_results) 
+        output = self.fc(classification_results)
+        output = self.fc_dropout(output)
 
         # move prediction forward to account for partial days that may have been present before the prediction started (e.g. if 1/3 of a day has been provided as input, fill the remaining 2/3 with the first generated values and set the first 1/3 to nan as they don't represent a prediction)
         if remove_empty_trailing_slots == True and roll_output == True:

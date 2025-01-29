@@ -14,18 +14,19 @@ class Transformer_V2_flatten(pl.LightningModule):
     The given data must be time-shifted within the Tensors containing the features which are not available in the future ("future unknowns").
     The prediction horizon is implicitly defined by the shift within the data.
     """
-    def __init__(self, future_unknown_feature_count, future_known_covariate_feature_count, input_dim_3, add_day_feature=False, hidden_dim=10, window_size=1, use_mask="custom step", pos_weight=1, use_optimizer="Adam", optimizer_beta1=None, optimizer_beta2=None, weight_decay=None, fixed_learning_rate=0.001, log_LR=True, use_LR_scheduler=True, LR_scheduler_min=0.000000175, LR_scheduler_max=0.0007, LR_scheduler_convergence=0.00016, LR_increase_phase_percentage=0.05):
+    def __init__(self, future_unknown_feature_count, future_known_covariate_feature_count, input_dim_3, add_day_feature=False, hidden_dim=10, transformer_dropout=0.1, fc_dropout = 0.2, window_size=1, use_mask="custom step", pos_weight=1, use_optimizer="Adam", optimizer_beta1=None, optimizer_beta2=None, weight_decay=None, fixed_learning_rate=0.001, log_LR=True, use_LR_scheduler=True, LR_scheduler_min=0.000000175, LR_scheduler_max=0.0007, LR_scheduler_convergence=0.00016, LR_increase_phase_percentage=0.05):
         super(Transformer_V2_flatten, self).__init__()
 
         extra_dim = 0
         if add_day_feature == True: extra_dim = 1
 
         self.time2vec = Time2Vec(future_unknown_feature_count, hidden_dim)
-        self.transformer = nn.Transformer(hidden_dim * 2, 4, batch_first=True)
+        self.transformer = nn.Transformer(hidden_dim * 2, 4, dropout=transformer_dropout, batch_first=True)
         self.weather_embedding = nn.Linear(future_known_covariate_feature_count + extra_dim, hidden_dim*2)
         self.pos_weight = torch.tensor([pos_weight]).cuda() if torch.cuda.is_available() else torch.tensor([pos_weight])
         self.loss_fun = nn.BCEWithLogitsLoss(pos_weight=self.pos_weight)
         self.fc = nn.Linear(hidden_dim*2, 1)
+        self.fc_dropout = nn.Dropout(p = fc_dropout)
 
         self.use_mask = use_mask
         self.add_day_feature = add_day_feature
@@ -80,7 +81,8 @@ class Transformer_V2_flatten(pl.LightningModule):
 
         output = self.transformer(x, x, src_mask=attention_mask, tgt_mask=attention_mask, src_is_causal=True, tgt_is_causal=True)
         output = output.view(prev_size)
-        output = self.fc(output) 
+        output = self.fc(output)
+        output = self.fc_dropout(output)
 
         return output
 

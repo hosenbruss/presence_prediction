@@ -1,7 +1,7 @@
 from presence_prediction import presence_prediction
 
 action = "train"                    # action to perform (see below)
-version = "5"                       # local trained version of the model; needed for prediction and evaluation
+version = "0"                       # local trained version of the model; needed for prediction and evaluation
 
 
 if action == "train":
@@ -9,13 +9,13 @@ if action == "train":
     test_presence_prediction = presence_prediction(
         model_file="TFT",
         data_procurer_file = "dynamic_multiuser",
-        data_time_shift="1:0",      # ensure that one version of a model always uses the same shift for training, predictions, and evaluation
+        data_time_shift="3:0",      # ensure that one version of a model always uses the same shift for training, predictions, and evaluation
         batch_size=10,              # should be adapted to the accelerator
-        sequence_size=[20,],        
+        sequence_size=[16,],        
         stride_size=8,              
-        #split=30,
+        split=30,
 
-        #logging_mode="full",        # may be switched to "text" if image generation causes issues on servers
+        logging_mode="full",        # may be switched to "text" if image generation causes issues on servers
         extrapolation="none",       
         epochs=100                   # examplary value; sensical values depend on the performance of the performance of a validation split, for which large amounts of reliable data are crucial.
     )
@@ -27,7 +27,7 @@ elif action == "predict with download":
     test_presence_prediction = presence_prediction(
         model_file="TFT",
         data_procurer_file = "dynamic_singleuser",
-        data_time_shift="5:0",      
+        data_time_shift="3:0",      
         sequence_size=[16,],
         stride_size=8,
 
@@ -46,7 +46,7 @@ elif action == "predict with local data":
     test_presence_prediction = presence_prediction(
         model_file="TFT",
         data_procurer_file = "dynamic_singleuser",
-        data_time_shift="5:0",
+        data_time_shift="3:0",
         sequence_size=[16,],
         stride_size=8,
 
@@ -67,14 +67,14 @@ elif action == "evaluate":
     test_presence_prediction = presence_prediction(
         model_file="TFT",
         data_procurer_file = "dynamic_multiuser",
-        data_time_shift="1:0",
-        sequence_size=[20,],
+        data_time_shift="3:0",
+        sequence_size=[16,],
         stride_size=8,
-        #split=30,
+        split=30,
 
         extrapolation="none", 
         version=version
     )
 
     # Exemplary settings: window_size_step=sequence_size, window_offset_step=1 (maximum variations), prediction_length_step=prediction_length_max=1 (must match time shift).
-    test_presence_prediction.evaluate(window_size_step=20, window_offset_step=1, prediction_length_step=1, prediction_length_max=1)
+    test_presence_prediction.evaluate(window_size_step=16, window_offset_step=1, prediction_length_step=3, prediction_length_max=3)

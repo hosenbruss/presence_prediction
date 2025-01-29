@@ -96,28 +96,32 @@ class TFT(pl.LightningModule):
 
         model_util.configure_logging(self, log_lr = self.log_LR)
         self.save_hyperparameters()
+
+        self.seq_length = 16*52
+        self.decode_length = 4*52
+        self.encode_length = self.seq_length - self.decode_length
         
         config = {
                     'device': 'cuda' if torch.cuda.is_available() else 'cpu',
                     'batch_size': 10,
                     'static_variables': 1,  # No static variables
-                    'time_varying_categoical_variables': 10,  # Number of categorical variables
-                    'time_varying_real_variables_encoder': 4,  # Number of real variables
-                    'time_varying_real_variables_decoder': 4,  # Typically same as encoder
+                    'time_varying_categoical_variables': 9,  # Number of categorical variables
+                    'time_varying_real_variables_encoder': 5,  # Number of real variables
+                    'time_varying_real_variables_decoder': 5,  # Typically same as encoder
                     'num_quantiles': 1,  # For binary classification
                     'valid_quantiles': [0.5],  # Median
-                    'lstm_hidden_dimension': 64,  # Example hidden size
-                    'lstm_layers': 2,  # Number of LSTM layers
+                    'lstm_hidden_dimension': 128,  # Example hidden size
+                    'lstm_layers': 6,  # Number of LSTM layers
                     'dropout': 0.1,
                     'embedding_dim': 16,  # Embedding dimension for categorical variables
                     'attn_heads': 4,  # Number of attention heads
-                    'seq_length': 20 * 52,  # Sequence length
+                    'seq_length': self.seq_length,  # Sequence length
                     'num_masked_series': 0,  # Adjust if masking is used
                     'pos_weight': 1.0,  # Adjust based on class imbalance
                     # Add other necessary hyperparameters...
-                    'encode_length' : 624, 
+                    'encode_length' : self.encode_length, 
                     'static_embedding_vocab_sizes' : [1],
-                    'time_varying_embedding_vocab_sizes' : [2, 2, 2, 2, 2, 2, 2, 2, 2, 52]
+                    'time_varying_embedding_vocab_sizes' : [3, 3, 3, 3, 3, 3, 3, 3, 3]
                 }
         
         self.model = tft_model(config)
@@ -166,6 +170,9 @@ class TFT(pl.LightningModule):
         
         # Prepare the 'identifier' input for TFT (empty since no static variables)
         identifier = torch.zeros(batch_size, 1, 1, dtype=torch.long, device=x.device)  # Shape: [batch_size, 1, 1]
+
+        #Reorder x_add so that timestep column appears first so that timestep column can be treated as real variable during slicing inside the model 
+        x_add = x_add[..., [9, 0, 1, 2, 3, 4, 5, 6, 7, 8]]
         
         # Concatenate real and categorical variables along the last dimension
         inputs = torch.cat([x, x_add], dim=-1)  # Shape: [batch_size, seq_len, 14]
